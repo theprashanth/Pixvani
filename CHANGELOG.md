@@ -33,3 +33,6 @@
 - Selections: quality chip on every photo in similar groups (★ best, eye-off = more closed eyes than the best shot) and quality details with reasons.
 - Settings: weight presets (Balanced, Portraits, Technical) and sliders for the five measured aspects. These replace the static placeholder list, which named aspects that are not measured.
 - Real folder: 98 groups scored; spread within a group 0–59 points.
+- Venue/décor (scene) groups checked by eye in both folders: picks are fine, scoring unchanged.
+- Eyes of small faces (under 64 px in the analysis copy, e.g. wide group photos) are read from the full-resolution original. Migration 007 adds `faces.eye_px` and re-measures affected photos; the scorer trusts eyes from 48 px. 40-person group photos are now scored on closed eyes instead of as "scene"; false "closed" readings on small faces fell by more than half.
+- `quality-pairs.mjs score` finds labelled pairs by their photos, so labels survive re-grouping (group ids change).

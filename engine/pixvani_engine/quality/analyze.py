@@ -18,6 +18,11 @@ from pixvani_engine.faces.analyze import load_oriented
 LANDMARKER_ID = "mediapipe-face-landmarker"
 CROP_SCALE = 1.6
 CROP_SIDE = 256
+# Eyes of faces smaller than this (short side, px in the analysis image) are re-read from the full-resolution
+# original. In wide group shots faces are ~20 px in the 1600 px copy and MediaPipe reads open, smiling eyes as
+# closed there; the same faces are ~80 px in the original and read correctly (checked by eye on real crowds).
+FULLRES_BELOW_PX = 64
+FULLRES_MIN_GAIN = 1.5
 _local = threading.local()
 
 
@@ -70,7 +75,14 @@ def global_metrics(im: np.ndarray) -> dict[str, float]:
     }
 
 
-def face_metrics(im: np.ndarray, bbox: list[float]) -> dict[str, Any]:
+def face_px(im: np.ndarray, bbox: list[float]) -> float:
+    """Short side of the face box in pixels of this image."""
+    H, W = im.shape[:2]
+    return min(bbox[2] * W, bbox[3] * H)
+
+
+def face_metrics(im: np.ndarray, bbox: list[float], eye_im: np.ndarray | None = None) -> dict[str, Any]:
+    """Sharpness/exposure from `im`; eyes from `eye_im` when given (a larger copy of the same photo)."""
     H, W = im.shape[:2]
     x, y, w, h = bbox
     cx, cy, s = (x + w / 2) * W, (y + h / 2) * H, max(w * W, h * H)
@@ -84,6 +96,15 @@ def face_metrics(im: np.ndarray, bbox: list[float]) -> dict[str, Any]:
         out["sharpness"] = round(_lap_var(g), 2)
         out["brightness"] = round(float(g.mean()) / 255, 4)
         out["clipped"] = round(float((g >= 250).mean()), 4)
+    out.update(eye_metrics(im if eye_im is None else eye_im, bbox))
+    return out
+
+
+def eye_metrics(im: np.ndarray, bbox: list[float]) -> dict[str, Any]:
+    H, W = im.shape[:2]
+    x, y, w, h = bbox
+    cx, cy, s = (x + w / 2) * W, (y + h / 2) * H, max(w * W, h * H)
+    out: dict[str, Any] = {"eye_px": round(face_px(im, bbox), 1)}
     c = s * CROP_SCALE
     x0, y0, x1, y1 = int(max(0, cx - c / 2)), int(max(0, cy - c / 2)), int(min(W, cx + c / 2)), int(min(H, cy + c / 2))
     crop = im[y0:y1, x0:x1]
@@ -108,7 +129,13 @@ def analyze_one(item: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"id": item["id"], "ok": False}
     try:
         im = load_oriented(item["path"])
-        faces = [{"id": f["id"], **face_metrics(im, f["bbox"])} for f in item.get("faces", [])]
+        faces_in = item.get("faces", [])
+        full = None
+        if any(face_px(im, f["bbox"]) < FULLRES_BELOW_PX for f in faces_in):
+            full = load_oriented(item["path"], max_side=1_000_000)  # no resize: decode only
+            if max(full.shape[:2]) < FULLRES_MIN_GAIN * max(im.shape[:2]):
+                full = None
+        faces = [{"id": f["id"], **face_metrics(im, f["bbox"], full if full is not None and face_px(im, f["bbox"]) < FULLRES_BELOW_PX else None)} for f in faces_in]
         out.update({"ok": True, **global_metrics(im), "faces": faces})
     except ModelsMissing as exc:
         out["error"] = str(exc)

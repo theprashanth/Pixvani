@@ -73,13 +73,16 @@ if (cmd === 'export') {
 } else {
   const labels = JSON.parse(readFileSync(file, 'utf8'))
   const weights = extra ? { ...DEFAULT_WEIGHTS, ...JSON.parse(extra) } : DEFAULT_WEIGHTS
-  const byId = new Map(scoredGroups(weights).map((g) => [g.id, g.scores]))
+  // Look pairs up by their photos: group ids change whenever grouping is re-run.
+  const groups = scoredGroups(weights)
+  const groupOf = (l) => groups.find((g) => g.scores.has(l.a) && g.scores.has(l.b))?.scores
+  let unmatched = 0
   let agree = 0, disagree = 0, ties = 0, scorerTie = 0
   const both = []
   const byProfile = {}, misses = []
   for (const l of labels) {
-    const s = byId.get(l.group); const a = s?.get(l.a), b = s?.get(l.b)
-    if (!a || !b) continue
+    const s = groupOf(l); const a = s?.get(l.a), b = s?.get(l.b)
+    if (!a || !b) { unmatched++; continue }
     if (l.pick === 0) { ties++; continue }
     // "Keep both" is not a quality judgement: the pair differs in something worth keeping (expression, gesture, people).
     if (l.pick === 3) { both.push({ ...l, gap: Math.abs(a.score - b.score) }); continue }
@@ -90,6 +93,7 @@ if (cmd === 'export') {
   }
   const n = agree + disagree
   console.log(`Weights: ${JSON.stringify(weights)}`)
+  if (unmatched) console.log(`${unmatched} labelled pair(s) are no longer in one shot group and were skipped.`)
   console.log(`Agreement: ${agree}/${n} = ${n ? ((100 * agree) / n).toFixed(0) : '–'}% (user "same": ${ties}, scorer tie on a user preference: ${scorerTie})`)
   for (const [k, v] of Object.entries(byProfile)) console.log(`  ${k}: ${v.agree}/${v.n}`)
   console.log(`Keep both: ${both.length}${both.length ? ` (groups ${[...new Set(both.map((b) => b.group))].join(', ')}; score gaps ${both.map((b) => b.gap).join(', ')})` : ''}`)

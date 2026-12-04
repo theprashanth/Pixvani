@@ -58,4 +58,26 @@ describe('quality scoring (relative within a shot group)', () => {
     expect(scoreGroup([a, b], { eyes: 2, faceSharpness: 0, sharpness: 0.2, exposure: 1, noise: 0 }).get(2)!.rank).toBe(1)
     expect(scoreGroup([a, b], { eyes: 0, faceSharpness: 0, sharpness: 2, exposure: 1, noise: 0 }).get(1)!.rank).toBe(1)
   })
+
+  it('wide group photos: tiny faces whose eyes were read in the original count; ones too small to read do not', () => {
+    // ~18 px in the 1600 px copy (no face sharpness), ~70 px in the original where the eye model read them.
+    const g = (o: Partial<QFace> = {}) => face({ w: 0.012, h: 0.018, sizePx: 18, eyePx: 70, sharpness: 50, ...o })
+    const crowd = Array.from({ length: 30 }, () => g())
+    const blink = { blinkLeft: 0.9, blinkRight: 0.9 }
+    const s = scoreGroup([photo(1, crowd), photo(2, crowd.map((f, i) => (i < 3 ? g(blink) : f)))])
+    expect(s.get(1)!.profile).toBe('people')
+    expect(s.get(1)!.rank).toBe(1)
+    expect(s.get(2)!.eyesClosed).toBe(3)
+    const tiny = (o: Partial<QFace> = {}) => g({ eyePx: 30, ...o })
+    const t = scoreGroup([photo(1, crowd.map(() => tiny())), photo(2, crowd.map((_, i) => (i < 3 ? tiny(blink) : tiny())))])
+    expect(t.get(2)!.eyesClosed).toBe(0)
+    expect(t.get(1)!.profile).toBe('scene')
+  })
+
+  it('a mid-size face measured in a small image only: eyes are not trusted below the eye size', () => {
+    const f = (o: Partial<QFace> = {}) => face({ sizePx: 30, eyePx: 30, ...o })
+    const s = scoreGroup([photo(1, [f(), f()]), photo(2, [f({ blinkLeft: 0.9, blinkRight: 0.9 }), f()])])
+    expect(s.get(2)!.eyesClosed).toBe(0)
+    expect(s.get(2)!.profile).toBe('people') // still main subjects for face sharpness
+  })
 })

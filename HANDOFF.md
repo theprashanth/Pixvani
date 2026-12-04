@@ -1,4 +1,4 @@
-# Pixvani — Session Handoff (Phase 5 nearly done)
+# Pixvani — Session Handoff (Phase 5 done, Phase 6 next)
 
 _Last updated: 2026-12-04. Read this first when continuing in a new session._
 
@@ -12,7 +12,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
      - Face-set matching, so different families are never merged just because the couple appears in both.
      - People panel, merge and split, RAW twins, bursts.
      - **Moments** layer: time + scene, e.g. one ritual step.
-- **Phase 5 (quality) is nearly done.** Done:
+- **Phase 5 (quality) is done.** Done:
   - Eye-state model compared on 235 hand-labelled real faces: MediaPipe Face Landmarker AUC 0.83. User approved it; Apache-2.0, confirmed in Google's model cards.
   - Engine `analyze_quality` and the "Quality metrics" processing stage. Migration 006 stores per-photo and per-face measurements.
   - Relative scoring in `apps/desktop/electron/analysis/quality.ts`: within a shot group only, couple counts 3×, background faces ignored, eye penalty relative to the group's best shot.
@@ -25,24 +25,27 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
   - **Review-rate fix:** crowd matches are "face uncertain" only when an unmatched clear face is ≥ `CROWD_LEAD_UNCERTAIN` (0.8) of the photo's largest face (`faces.ts`, `unmatchedLead`). Before, any crowd tolerance flagged the group.
   - **Stage group photos fix:** in wide shots, small faces of *different* guests clear the plain match threshold (0.3–0.5), so new guests with the couple were merged. A crowd-size match (≥ 8 faces) now needs ≥ `CROWD_STRONG_SHARE` (0.65) of faces matched at ≥ `CROWD_STRONG_SIM` (0.6), unless the frames are ≤ 10 s apart (`CROWD_BURST_MS` in `duplicates.ts`; bursts where people bow/turn). Measured: different stage groups 0.19–0.50, real bursts 0.76–0.95.
   - Result: 10160220 338 → 349 groups, review 41% → 9%; 10060220 review 24% → 11%. Every changed group checked by eye was a correct split.
-- **Next for Phase 5 (last item): venue/décor check.** Scene groups (no people) are scored only on overall sharpness and exposure. Pull the `profile === 'scene'` groups from both folders, compare the scorer's best pick with the others by eye (mandapam, flex banners, entrance, stage décor), and adjust `P.sceneHalving` / exposure terms if it prefers the wrong shot. Known risk: detailed décor measures sharp, so a busy, slightly off framing may win over a clean one.
-- **Then Phase 6 (selection):**
+  - **Venue/décor check (done):** 20 scene groups in both folders checked by eye. All are near-identical repeats with score gaps 0–4; no wrong pick. `P.sceneHalving` / exposure unchanged.
+  - **Eyes from the original for small faces (done, migration 007):** wide group photos (~40 people, faces ~20 px in the 1600 px copy) were scored as "scene" with eyes ignored, and their eye readings were mostly noise. Faces under 64 px in the copy are now re-read from the full-res original (`FULLRES_BELOW_PX` in `quality/analyze.py`); `faces.eye_px` stores the size the eye model saw; the scorer trusts eyes from `EYE_MIN_PX` = 48. False "closed" readings fell 750 → 308 on 10160220; ~50/60 of the remaining closed readings are right by eye. Best pick changed in 63/349 groups there, 0/96 in 10060220 (label agreement 72% → 71%). Quality stage ~0.38 s/photo (was ~0.24). Details: AI_MODELS.md.
+  - Known weak spot: seated audience shots have many guests in a 0.43–0.6 "half-closed" band (lowered or sideways gaze). Fine as a tie-breaker; revisit if Phase 6 users complain.
+- **Next: Phase 6 (selection):**
   - Pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept.
   - Use the score to rank and break ties; **never drop a photo on score alone**. A blink only lowers rank.
   - Allow **several keepers per group** (user chose "keep both" on 14/60 pairs): manual in Selections; possibly automatic when shots differ in expression or gesture.
   - Copy selected originals to the destination folder (sources never modified).
 - **Optional:** second labelling round on 10160220 to double the evidence before Phase 6 relies on the scores (`node scripts/quality-pairs.mjs export <userData> <out.html>`).
+- **Zsh note:** `for p in "a b"; do set -- $p` does not split in zsh; pass paths explicitly (a run went to a wrong empty userData this way).
 - **Scratch data is per session.** Previous runs lived in a session scratchpad and may be gone. To recreate them, re-run `scripts/run-report.mjs` for each folder into a new `PIXVANI_USERDATA` (about 25 min for 10160220; 10060220 is smaller). A re-run resumes pending stages.
 - The spec is "Pixvani Master Development Specification v3.0" (summary: [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). No fake results, no source modification, everything local, commercial licences only.
-- `main` is pushed to `theprashanth/Pixvani` (2026-12-04, including this handoff). **Push only when the user asks.**
+- `main` was pushed to `theprashanth/Pixvani` up to the Phase 5 handoff (a345b74). The décor check / full-res eyes commit is local until the user asks to push. **Push only when the user asks.**
 
 ## How to run
 ```bash
 npm install
 npm run engine:setup        # engine/.venv (numpy, opencv, pillow, rawpy, pillow-heif, onnxruntime, mediapipe)
 npm run dev                 # or: npm run build && npm start
-npm test                    # 62 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
-npm run test:engine         # 22 Python tests
+npm test                    # 64 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
+npm run test:engine         # 23 Python tests
 npm run typecheck
 ```
 - **Rebuild before `npm test`:** the worker test uses `out/main/groupingWorker.js`.
@@ -68,7 +71,7 @@ npm run typecheck
 | Model registry (pinned URL + SHA-256) | `engine/models.json`; installer `apps/desktop/electron/services/models.ts` |
 | Grouping / faces / moments / quality (pure, unit-tested) | `apps/desktop/electron/analysis/{duplicates,faces,moments,quality}.ts`; worker thread via `runner.ts` / `groupingWorker.ts` |
 | Repositories | `database/repositories/{groups,faces,moments,quality,preferences}.ts` (quality scores computed when groups are listed) |
-| Schema | `database/migrations/00N_*.sql` + `index.ts` (append-only; next is `007`) |
+| Schema | `database/migrations/00N_*.sql` + `index.ts` (append-only; next is `008`) |
 | UI | `renderer/src/pages/Selections.tsx` (groups, moments, people, quality chips), `Settings.tsx` (models, weights), `Processing.tsx` |
 | Docs to keep updated | PROGRESS.md, CHANGELOG.md, AI_MODELS.md, TESTING.md, DEVELOPMENT_ROADMAP.md, ARCHITECTURE.md, this file |
 
@@ -88,8 +91,8 @@ npm run typecheck
 
 ## Known issues / follow-ups
 - **Two OpenCV wheels in the venv:** `mediapipe` 1.3.0 pulls in `opencv-contrib-python` next to `opencv-python-headless`. Same version, works, but clean up before packaging (Phase 10).
-- MediaPipe misses ~1/3 of closed or downcast eyes at the lenient threshold. Adding `eyeLookDown` and head pitch is a possible second signal, not done yet.
+- MediaPipe misses ~1/3 of closed or downcast eyes at the lenient threshold (measured on large faces). Adding `eyeLookDown` and head pitch is a possible second signal, not done yet.
 - A frontal-looking balloon pattern forms one 8-photo cluster in People (left visible).
 - 62 of 98 similar groups in 10060220 have only 2 photos, because main-face sets fluctuate during rituals. Moments cover this for review.
 - The Settings weight sliders were not visually captured: the screenshot script timed out on scrolling. They render, and the presets were seen in a screenshot.
-- Thumbnail cache has no size limit. Undo in Selections is one step (full history is Phase 7).Round 2 (full-res + face crops, 2026-12-04): 28 of 60 answers changed vs round 1. Picks: 31 decisive, 15 same, **14 keep both** (score gaps up to 59). Agreement 21/29 = 72% (round 1: 79%). No weight or eye-size threshold (EYE_MIN_PX 24–80 tested) moves it by more than ±2 pairs, so defaults are kept. Disagreements are mostly the user preferring a moment over a measured defect (e.g. group 344: crowd of ~20 faces at 25–46 px; half-closed readings coincide with look_down 0.5–0.7). Conclusion: the score is a fair tie-breaker, not a discard signal; Phase 6 must never drop a photo on score alone and should support several keepers per group.
+- Thumbnail cache has no size limit. Undo in Selections is one step (full history is Phase 7).

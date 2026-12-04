@@ -50,6 +50,22 @@ class FaceMetricsTests(unittest.TestCase):
         self.assertFalse(m["eyes_found"])
         self.assertIn("sharpness", m)
 
+    def test_small_faces_read_eyes_from_the_full_resolution_original(self):
+        os.environ.setdefault("PIXVANI_MODELS_DIR", os.path.expanduser("~/.cache/pixvani-test-models"))
+        if analyze._models.model_path(analyze.LANDMARKER_ID) is None:
+            self.skipTest("eye-state model not installed")
+        import tempfile
+        big = cv2.resize(scene(), (4800, 3600), interpolation=cv2.INTER_NEAREST)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "group.jpg")
+            cv2.imwrite(path, big)
+            small = [0.5, 0.5, 0.01, 0.0133]   # ~16 px in the 1600 px copy, 48 px in the original
+            large = [0.2, 0.2, 0.1, 0.1333]    # ~160 px in the copy: eyes stay on the copy
+            r = analyze.analyze_one({"id": 1, "path": path, "faces": [{"id": 1, "bbox": small}, {"id": 2, "bbox": large}]})
+        self.assertTrue(r["ok"], r.get("error"))
+        self.assertAlmostEqual(r["faces"][0]["eye_px"], 48, delta=1)
+        self.assertAlmostEqual(r["faces"][1]["eye_px"], 160, delta=2)
+
 
 if __name__ == "__main__":
     unittest.main()

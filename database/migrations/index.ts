@@ -4,6 +4,7 @@ import m003 from './003_duplicates.sql?raw'
 import m004 from './004_faces.sql?raw'
 import m005 from './005_moments.sql?raw'
 import m006 from './006_quality.sql?raw'
+import m007 from './007_eye_resolution.sql?raw'
 
 export interface Migration { version: number; name: string; sql: string }
 
@@ -14,5 +15,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 3, name: 'duplicates', sql: m003 },
   { version: 4, name: 'faces', sql: m004 },
   { version: 5, name: 'moments', sql: m005 },
-  { version: 6, name: 'quality', sql: m006 }
+  { version: 6, name: 'quality', sql: m006 },
+  { version: 7, name: 'eye_resolution', sql: m007 }
 ]

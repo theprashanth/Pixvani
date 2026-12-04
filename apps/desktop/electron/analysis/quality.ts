@@ -11,6 +11,8 @@ import type { PersonLabel, QualityProfile, QualityScore, QualityWeights } from '
 export interface QFace {
   w: number; h: number; sizePx: number; label: PersonLabel | null
   eyesFound: boolean; blinkLeft: number | null; blinkRight: number | null
+  /** Face short side in pixels of the image the eye model saw (the original for small faces); null = measured before v7, use sizePx. */
+  eyePx?: number | null
   sharpness: number | null; clipped: number | null
 }
 export interface QPhoto {
@@ -26,20 +28,27 @@ export const BLINK_OPEN = 0.25
 export const BLINK_CLOSED = 0.6
 export const MAIN_FACE_PX = 24
 export const MAIN_FACE_RATIO = 0.5
+/** Eye readings are trusted from this face size up (px in the image the eye model saw). Wide group shots have
+ *  ~20 px faces in the 1600 px copy but 60–110 px in the original, where open and closed eyes read correctly. */
+export const EYE_MIN_PX = 48
 
 // Points lost per unit (all × the user's weight).
 const P = { eyeClosed: 14, faceHalving: 10, peopleHalving: 6, sceneHalving: 12, highlight: 80, faceClip: 60, shadow: 40, noiseDoubling: 6 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
-const closedness = (f: QFace) => (f.eyesFound && f.blinkLeft != null && f.blinkRight != null ? clamp01((Math.max(f.blinkLeft, f.blinkRight) - BLINK_OPEN) / (BLINK_CLOSED - BLINK_OPEN)) : 0)
+const closedness = (f: QFace) => (eyesReadable(f) && f.eyesFound && f.blinkLeft != null && f.blinkRight != null ? clamp01((Math.max(f.blinkLeft, f.blinkRight) - BLINK_OPEN) / (BLINK_CLOSED - BLINK_OPEN)) : 0)
 
-/** Main subjects carry the score; background guests are ignored. The couple counts three times. */
+const eyesReadable = (f: QFace) => (f.eyePx != null ? f.eyePx >= EYE_MIN_PX : f.sizePx >= MAIN_FACE_PX)
+
+/** Main subjects carry the score; background guests are ignored. The couple counts three times.
+ *  A face is a main subject when it is near the largest face in size and big enough to judge: either measurable in
+ *  the analysis copy (sharpness) or with eyes read at a trustworthy size (everyone in a wide group photo). */
 export function importance(faces: QFace[]): number[] {
   const maxSide = Math.max(0, ...faces.map((f) => Math.sqrt(f.w * f.h)))
-  return faces.map((f) => (f.sizePx < MAIN_FACE_PX || Math.sqrt(f.w * f.h) < MAIN_FACE_RATIO * maxSide ? 0 : f.label === 'bride' || f.label === 'groom' ? 3 : 1))
+  return faces.map((f) => ((f.sizePx < MAIN_FACE_PX && !eyesReadable(f)) || Math.sqrt(f.w * f.h) < MAIN_FACE_RATIO * maxSide ? 0 : f.label === 'bride' || f.label === 'groom' ? 3 : 1))
 }
 
-interface Parts { closed: number; closedPeople: number; closedCouple: number; faceSharp: number | null; sharp: number; clip: number; faceClip: number; shadow: number; noise: number }
+interface Parts { main: number; closed: number; closedPeople: number; closedCouple: number; faceSharp: number | null; sharp: number; clip: number; faceClip: number; shadow: number; noise: number }
 
 function parts(p: QPhoto): Parts | null {
   if (!p.m) return null
@@ -50,11 +59,11 @@ function parts(p: QPhoto): Parts | null {
     const c = closedness(f)
     closed += imp[i] * c
     if (c >= 0.5) { closedPeople++; if (imp[i] > 1) closedCouple++ }
-    if (f.sharpness != null) { fs += imp[i] * Math.log2(Math.max(1, f.sharpness)); fsW += imp[i] }
+    if (f.sharpness != null && f.sizePx >= MAIN_FACE_PX) { fs += imp[i] * Math.log2(Math.max(1, f.sharpness)); fsW += imp[i] }
     if (f.clipped != null) { fc += imp[i] * f.clipped; fcW += imp[i] }
   })
   return {
-    closed, closedPeople, closedCouple, faceSharp: fsW ? fs / fsW : null, sharp: Math.log2(Math.max(1, p.m.sharpness)),
+    main: imp.filter((v) => v > 0).length, closed, closedPeople, closedCouple, faceSharp: fsW ? fs / fsW : null, sharp: Math.log2(Math.max(1, p.m.sharpness)),
     clip: p.m.clippedHighlights, faceClip: fcW ? fc / fcW : 0, shadow: p.m.crushedShadows, noise: Math.log2(Math.max(0.05, p.m.noise))
   }
 }
@@ -64,7 +73,7 @@ export function scoreGroup(photos: QPhoto[], weights: QualityWeights = DEFAULT_W
   const out = new Map<number, QualityScore>()
   const ps = photos.map((p) => ({ p, x: parts(p) })).filter((e): e is { p: QPhoto; x: Parts } => e.x != null)
   if (ps.length < 2) return out
-  const withFaces = ps.filter((e) => e.x.faceSharp != null).length
+  const withFaces = ps.filter((e) => e.x.main > 0).length
   const profile: QualityProfile = withFaces * 2 >= ps.length ? (photos.some((p) => p.faces.some((f) => f.label === 'bride' || f.label === 'groom')) ? 'couple' : 'people') : 'scene'
   const best = {
     closed: Math.min(...ps.map((e) => e.x.closed)), closedPeople: Math.min(...ps.map((e) => e.x.closedPeople)),
