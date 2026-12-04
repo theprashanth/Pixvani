@@ -82,3 +82,14 @@ Sony DCIM folder `10060220`: 434 files (316 JPG + 118 ARW, every ARW has a JPEG 
 - Visual review of 42 groups: **no wrong merges.** Different rituals, relatives and detail shots stay apart; jewellery and venue shots group on scene alone.
 - Fixed: consecutive burst frames were labelled "visually identical" (copies). Now frames from the same camera sequence within 5 s are similar shots. Fixed: background guests marked groups "face check uncertain". Only main subjects (face side ≥ 0.5 × the largest face) decide now, and review flags dropped from 50 to 24 of 98 groups.
 - Observed: in rituals the main-face set changes almost every frame (relatives lean in or turn away; 1–2 unmatched faces per pair), while scene similarity stays at 0.84–0.99. Strict face-set groups therefore stay small (62 of 98 have 2 photos). Merging them would break TC4, so the plan is a separate "moment" layer (time + scene) above shot groups.
+
+## Phase 5: eye-state model comparison (2026-12-04)
+Data: 320 random frontal faces (size ≥ 40 px, |yaw| ≤ 0.6, JPEG only) from the real folder 10060220, labelled by eye by visual inspection: 126 open, 109 closed, 85 unclear (sunglasses, heavy blur, occluded, not a face). "Closed" means no iris visible in the photo, which includes downcast gazes during rituals, since those read as closed eyes to a client.
+
+| Method | AUC (closed vs open) | Notes |
+|---|---|---|
+| MediaPipe Face Landmarker v2, `max(eyeBlinkLeft, eyeBlinkRight)` on a 1.6× face crop upscaled to 256 px | **0.83** | Found the face in 277/320 crops (9 labelled faces missed); median 7.5 ms per face on M4 CPU; model 3.76 MB, `face_landmarker.task` float16, SHA-256 64184e22…bc9ff; Apache-2.0 (to confirm against the model card before shipping) |
+| Baseline: dark-pixel × contrast in YuNet eye patches | 0.50 | No signal; rejected |
+
+Operating points (MediaPipe blink score): ≥ 0.3 → recall 0.64, precision 0.89, 8/126 open eyes wrongly flagged; ≥ 0.4 → 0.52 / 0.93 / 4; ≥ 0.5 → 0.37 / 0.97 / 1.
+Most misses are downcast gazes that the blink score rates as open. Next: add `eyeLookDownLeft/Right` and head pitch as a second signal, and use the score as a soft quality penalty rather than a hard reject.
