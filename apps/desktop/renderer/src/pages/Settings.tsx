@@ -143,7 +143,7 @@ export function Settings() {
             <div className="space-y-2">
               <div className="flex gap-2">
                 {(Object.keys(WEIGHT_PRESETS) as (keyof typeof WEIGHT_PRESETS)[]).map((k) => (
-                  <Button key={k} size="sm" variant={JSON.stringify(prefs?.qualityWeights) === JSON.stringify(WEIGHT_PRESETS[k]) ? 'primary' : 'secondary'} onClick={() => void updatePrefs({ qualityWeights: WEIGHT_PRESETS[k] })}>{k[0].toUpperCase() + k.slice(1)}</Button>
+                  <Button key={k} size="sm" variant={JSON.stringify(prefs?.qualityWeights) === JSON.stringify(WEIGHT_PRESETS[k]) ? 'primary' : 'secondary'} onClick={() => void updatePrefs({ qualityWeights: WEIGHT_PRESETS[k] })}>{k === 'groupPhotos' ? 'Group photos' : k[0].toUpperCase() + k.slice(1)}</Button>
                 ))}
               </div>
               {prefs && (Object.keys(WEIGHT_LABELS) as (keyof QualityWeights)[]).map((k) => (

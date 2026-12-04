@@ -27,6 +27,9 @@ export const SELECTION_MODES = [
 export const QUALITY_PRESETS = {
   balanced: { eyes: 1, faceSharpness: 1, sharpness: 1, exposure: 1, noise: 0.5, pose: 1, expression: 1 },
   portraits: { eyes: 1.6, faceSharpness: 1.3, sharpness: 0.6, exposure: 0.8, noise: 0.3, pose: 1.3, expression: 1.3 },
+  // The user's proposed split for posed group photos (eyes 20, face sharpness 20, focus 15, visibility 15 + facing 8,
+  // expressions 10, exposure 7; composition 5% is not measured yet, noise not in the proposal), as multipliers of 10%.
+  groupPhotos: { eyes: 2, faceSharpness: 2, sharpness: 1.5, exposure: 0.7, noise: 0, pose: 2.3, expression: 1 },
   technical: { eyes: 0.8, faceSharpness: 1, sharpness: 1.4, exposure: 1.3, noise: 1, pose: 0.6, expression: 0.5 }
 } as const satisfies Record<string, import('../types').QualityWeights>
 
