@@ -140,4 +140,9 @@ Most misses are downcast gazes that the blink score rates as open. Next: add `ey
 - Closed-eye readings are bimodal in look-down: true blinks at ~0, downcast gazes 0.4–0.9 (gap 0.1–0.3), so a look-down cut at 0.35 separates them.
 - Tried: a shot group is a "ritual" when on average ≥ 50% of main faces with readable eyes look down; there, downcast gazes are not counted as closed (real blinks still are) and smiles are ignored. It flagged 31/96 groups (10060220) and 72/349 (10160220).
 - Result: agreement with the user's labels fell 77% → 71%; on labelled pairs in "ritual" groups only 5/10. By eye, the flipped pairs were the entrance procession (dancers looking down at their lamps), where the user picked the shot with more faces up and visible.
-- **Adopted on the user's decision (2026-12-04): forgive downcast gazes in rituals**, although the labels leaned the other way. Known cost: processions where people look down at lamps are also detected as rituals. A better "ritual" signal (couple labels, scene/moment cue) would narrow it.
+- Briefly adopted, then **reversed by the user (2026-12-04): downcast gazes count as closed eyes, rituals included**, to keep the 77% agreement. Removed from the scorer; relative scoring still means a group where everyone looks down in every shot loses nothing.
+
+### Phase 5: partly covered faces (2026-12-04)
+- YuNet detection confidence checked by eye on frontal faces with eyes found: ~0.95 = clean; 0.6–0.8 = a face behind another head, a hand across it, cut by the frame edge, plus a deity statue detected as a face (in every shot of its group, so it cancels).
+- Term: per main face ≥ 24 px whose eyes were found, coverage ramps from confidence 0.9 (clear) to 0.65 (fully counted), relative to the best shot, 4 points per person, under the renamed "Faces visible & facing camera" weight (`pose`).
+- Effect: best pick changed in 1/96 and 4/349 groups (near-identical posed shots, 2–5 point gaps). Label agreement stays 77% (23/30).

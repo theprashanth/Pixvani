@@ -115,17 +115,15 @@ describe('quality scoring (relative within a shot group)', () => {
     expect(scene.get(1)!.confidence).toBe('high')
   })
 
-  it('ritual: when most people look down, a downcast gaze is not closed eyes, but a real blink still is', () => {
+  it('looking down counts as closed eyes, even when everyone looks down (user decision)', () => {
     const down = (o: Partial<QFace> = {}) => face({ lookDown: 0.7, ...o })
-    const shut = { blinkLeft: 0.8, blinkRight: 0.8 }
-    const s = scoreGroup([photo(1, [down(), down(), down()]), photo(2, [down(shut), down(), down()])])
-    expect(s.get(1)!.profile).toBe('ritual')
-    expect(s.get(2)!.eyesClosed).toBe(0)
-    const blink = scoreGroup([photo(1, [down(), down(), down()]), photo(2, [down(), down(), face(shut)])])
-    expect(blink.get(2)!.eyesClosed).toBe(1)
-    // not a ritual: one person looking down with eyes shut still counts
-    const posed = scoreGroup([photo(1, [face(), face(), face()]), photo(2, [down(shut), face(), face()])])
-    expect(posed.get(1)!.profile).toBe('people')
-    expect(posed.get(2)!.eyesClosed).toBe(1)
+    const s = scoreGroup([photo(1, [down(), down(), down()]), photo(2, [down({ blinkLeft: 0.8, blinkRight: 0.8 }), down(), down()])])
+    expect(s.get(2)!.eyesClosed).toBe(1)
+  })
+
+  it('a face partly covered (low detection confidence) loses to the shot where it is clear', () => {
+    const s = scoreGroup([photo(1, [face({ detScore: 0.95 }), face({ detScore: 0.95 })]), photo(2, [face({ detScore: 0.66 }), face({ detScore: 0.95 })])])
+    expect(s.get(1)!.rank).toBe(1)
+    expect(s.get(2)!.reasons.join()).toMatch(/partly covered: 1 more main person/)
   })
 })

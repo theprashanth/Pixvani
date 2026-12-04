@@ -252,7 +252,7 @@ export interface Moment { id: number; startTime: string; endTime: string; photoC
 
 /** Phase 5: how much each measured aspect counts when shots of one group are compared. 0 = ignore, 1 = normal. */
 export interface QualityWeights { eyes: number; faceSharpness: number; sharpness: number; exposure: number; noise: number; pose: number; expression: number }
-export type QualityProfile = 'couple' | 'people' | 'ritual' | 'scene'
+export type QualityProfile = 'couple' | 'people' | 'scene'
 /** How much of a score rests on real measurements. high: eyes read on ≥ 70% of main faces (scene: global metrics only); medium ≥ 40%; low below. */
 export type QualityConfidence = 'high' | 'medium' | 'low'
 /** Relative quality of one photo within its shot group (100 = best on every measured aspect). eyesClosed = main people with closed eyes beyond the best shot.

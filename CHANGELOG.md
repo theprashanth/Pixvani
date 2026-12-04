@@ -39,3 +39,5 @@
 - Scoring adds smiles, "face turned away or hidden", the softest face, and coverage/confidence per score. New weights "Facing the camera" and "Smiles" (presets updated; saved weights get defaults for new aspects). Label agreement 72% → 77%.
 - Ritual profile: when most people look down across a group's shots, downcast gazes are not counted as closed eyes and smiles are ignored (user decision).
 - Settings: 'Group photos' preset and weights shown as percentages.
+- Ritual exception removed again (user decision): looking down counts as closed eyes everywhere.
+- Partly covered faces (low detection confidence) lower a shot's rank against its group; slider renamed "Faces visible & facing camera".

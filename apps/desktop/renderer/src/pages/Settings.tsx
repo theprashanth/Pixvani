@@ -13,7 +13,7 @@ const weightShare = (w: QualityWeights, k: keyof QualityWeights) => {
   const total = (Object.keys(w) as (keyof QualityWeights)[]).reduce((t, key) => t + w[key], 0)
   return total > 0 ? Math.round((100 * w[k]) / total) : 0
 }
-const WEIGHT_LABELS: Record<keyof QualityWeights, string> = { eyes: 'Eyes open', faceSharpness: 'Face sharpness', sharpness: 'Overall sharpness', exposure: 'Exposure', noise: 'Noise', pose: 'Facing the camera', expression: 'Smiles' }
+const WEIGHT_LABELS: Record<keyof QualityWeights, string> = { eyes: 'Eyes open', faceSharpness: 'Face sharpness', sharpness: 'Overall sharpness', exposure: 'Exposure', noise: 'Noise', pose: 'Faces visible & facing camera', expression: 'Smiles' }
 
 function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
   return (
