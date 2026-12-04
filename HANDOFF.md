@@ -34,7 +34,8 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
   - **Group photos preset** (user's proposed split) and weights shown as percentages in Settings.
   - **Pose, expression, worst face, coverage (done):** smiles count (5 pts/person), "face turned away or hidden" = eye-readable main face where MediaPipe finds no face (4 pts; yaw proxy rejected, it saturates at ~45° so three-quarter poses read as profiles), softest-face term, and `mainFaces`/`eyesRead`/`confidence` on every score. Weights "Facing the camera" (`pose`) and "Smiles" (`expression`). Label agreement 72% → 77%. Details: AI_MODELS.md.
 - **Phase 6 (selection) is done:** `analysis/selection.ts` (pure, `tests/selection.test.ts`), `database/repositories/selection.ts`, migration 009, `selection.*` IPC, Selection card + Keep/Leave out in Selections. Numbers and the keep-both finding: AI_MODELS.md. Open: export of the kept list (Phase 8), keyboard review (Phase 7).
-- **Next: Phase 7 (review workspace):** virtualised grid, compare, keyboard shortcuts, undo/redo. Consider showing the details panel on narrower windows (now ≥ 1536 px only).
+- **Phase 7 (review workspace) is done:** Selections → All photos (`components/ReviewGrid.tsx`), migration 010 favourites, original previews via `pixvani-media://orig/<id>`.
+- **Next: Phase 8 (export & reports):** copy kept originals to the destination with hash verification, collision handling, resumable; CSV/HTML reports. The Groups view's details panel still shows only at ≥ 1536 px.
 - **Phase 6 rules (kept for reference):**
   - Pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept.
   - Use the score to rank and break ties; **never drop a photo on score alone**. A blink only lowers rank.

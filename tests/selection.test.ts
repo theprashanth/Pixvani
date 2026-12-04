@@ -5,7 +5,7 @@ import { openDatabase } from '../database/connection'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
 import { replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
-import { computeSelection, selectionSummary, setOverride, setProjectMode } from '../database/repositories/selection'
+import { computeSelection, listReviewPhotos, selectionSummary, setFavourite, setOverride, setProjectMode } from '../database/repositories/selection'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
 const q = (score: number, reasons: string[] = [], confidence: QualityScore['confidence'] = 'high'): QualityScore =>
@@ -95,5 +95,15 @@ describe('selection repository (migration 009)', () => {
     const g = db.prepare('SELECT id FROM similarity_groups WHERE project_id = ?').get(p.id) as { id: number }
     dismissGroup(db, g.id, true)
     expect(selectionSummary(db, p.id)).toMatchObject({ keep: 4, reject: 0 })
+
+    // Review grid (Phase 7): every photo in capture order, grouped shots marked, favourites stored.
+    dismissGroup(db, g.id, false); setProjectMode(db, p.id, 'strict')
+    setFavourite(db, ids[3], true)
+    const rows = listReviewPhotos(db, p.id)
+    expect(rows.map((r) => r.imageId)).toEqual(ids)
+    expect(rows.filter((r) => r.groupSize === 3)).toHaveLength(3)
+    expect(rows[3]).toMatchObject({ favourite: true, groupId: null, previewable: true, selection: { decision: 'keep' } })
+    setFavourite(db, ids[3], false)
+    expect(listReviewPhotos(db, p.id)[3].favourite).toBe(false)
   })
 })

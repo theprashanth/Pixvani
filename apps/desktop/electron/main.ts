@@ -76,13 +76,19 @@ app.whenReady().then(async () => {
 
   const thumbsDir = path.join(userData, 'thumbs')
   const refsDir = path.join(userData, 'refs')
-  // Serves only Pixvani's own cache files: pixvani-media://local/<file> (media) and pixvani-media://thumb/<project>/<image>.jpg and pixvani-media://ref/<project>/<crop>.jpg.
+  // Serves only Pixvani's own cache files: pixvani-media://local/<file> (media) and pixvani-media://thumb/<project>/<image>.jpg pixvani-media://ref/<project>/<crop>.jpg, and pixvani-media://orig/<imageId> (a project photo's original, read-only, JPEG/PNG/WebP).
   protocol.handle(MEDIA_SCHEME, (req) => {
     const u = new URL(req.url)
     const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean)
     let file: string | null = null
     if (u.host === 'local' && parts.length === 1) file = path.join(mediaDir, path.basename(parts[0]))
     if (u.host === 'thumb' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+\.jpg$/.test(parts[1])) file = path.join(thumbsDir, parts[0], parts[1])
+    // Review preview: the original of a photo known to the database, only types the browser can show. Read-only.
+    if (u.host === 'orig' && parts.length === 1 && /^\d+$/.test(parts[0])) {
+      const r = db!.prepare('SELECT abs_path p FROM images WHERE id = ?').get(Number(parts[0])) as { p: string } | undefined
+      if (!r || !/\.(jpe?g|png|webp)$/i.test(r.p)) return new Response('Not found', { status: 404 })
+      return net.fetch(pathToFileURL(r.p).toString())
+    }
     if (u.host === 'ref' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^[\d-]+\.jpg$/.test(parts[1])) file = path.join(refsDir, parts[0], parts[1])
     if (!file || !isWithin(file, path.dirname(file))) return new Response('Forbidden', { status: 403 })
     return net.fetch(pathToFileURL(file).toString())

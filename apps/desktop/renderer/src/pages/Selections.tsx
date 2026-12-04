@@ -4,13 +4,14 @@ import { SELECTION_MODES } from '@shared/constants'
 import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
+import { ReviewGrid } from '../components/ReviewGrid'
 import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
 import { isRunning, thumbUrl } from '../lib/progress'
 
-type Filter = GroupKind | 'review' | 'dismissed' | 'moments'
+type Filter = GroupKind | 'review' | 'dismissed' | 'moments' | 'photos'
 const KIND_LABEL: Record<GroupKind, string> = { exact: 'Exact duplicates', identical: 'Visually identical', similar: 'Similar shots' }
 const KIND_HELP: Record<GroupKind, string> = {
   exact: 'Byte-for-byte identical files (same SHA-256). One copy is kept.',
@@ -47,6 +48,11 @@ export function Selections() {
   const load = useCallback(async (append = false) => {
     if (!projectId) return
     const px = api()
+    if (filter === 'photos') {
+      setSummary(await call(px.groups.summary(projectId))); setGroups([])
+      void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)
+      return
+    }
     if (filter === 'moments') {
       const offset = append ? moments.length : 0
       const [s, ms] = await Promise.all([call(px.groups.summary(projectId)), call(px.moments.list(projectId, { offset, limit: PAGE }))])
@@ -116,6 +122,7 @@ export function Selections() {
   }
   const focusGroup = focus ? groups.find((g) => g.id === focus.group.id) ?? focus.group : null
   const counts: { key: Filter; label: string; icon: ReactNode; n: number | undefined; sub?: string }[] = [
+    { key: 'photos', label: 'All photos', icon: <ImageIcon />, n: sel?.total, sub: 'Review & cull with the keyboard' },
     { key: 'review', label: 'Needs review', icon: <TriangleAlert />, n: summary?.needsReview },
     { key: 'exact', label: 'Exact duplicates', icon: <Copy />, n: summary?.exact.groups, sub: summary ? `${formatCount(summary.exact.photos)} photos` : undefined },
     { key: 'identical', label: 'Visually identical', icon: <Layers />, n: summary?.identical.groups, sub: summary ? `${formatCount(summary.identical.photos)} photos` : undefined },
@@ -217,7 +224,7 @@ export function Selections() {
             </Card>
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
-          {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
+          {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
               <Combine className="size-4 text-primary" /><span className="flex-1">{mergeSel.length} group(s) selected</span>
@@ -225,7 +232,8 @@ export function Selections() {
               <Button size="sm" disabled={mergeSel.length < 2 || locked || busy} onClick={() => { const ids = mergeSel; setMergeSel([]); void apply('Groups merged', async () => { await call(px.groups.merge(ids)); return true as const }) }}>Merge into one group</Button>
             </Card>
           )}
-          {filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
+          {filter === 'photos' ? <ReviewGrid key={projectId} projectId={projectId} locked={locked} onChanged={() => void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)} />
+          : filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
             : moments.map((m) => <MomentCard key={m.id} m={m} projectId={projectId} />))
           : groups.length === 0 ? (
             <Card className="p-6"><EmptyState icon={<Check />} title={filter === 'review' ? 'No groups need review' : 'No groups here'}

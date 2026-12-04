@@ -23,7 +23,7 @@ import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGro
 import { clearFacialData, faceStats, facesForImages, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
 import { listMoments, momentCount } from '../../../../database/repositories/moments'
-import { clearOverrides, selectionSummary, setOverride, setProjectMode } from '../../../../database/repositories/selection'
+import { clearOverrides, listReviewPhotos, setFavourite, selectionSummary, setOverride, setProjectMode } from '../../../../database/repositories/selection'
 import { addReference, applyReferenceLabels, conflictingReference, listReferences, removeReference } from '../../../../database/repositories/references'
 import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
@@ -283,6 +283,8 @@ export function registerHandlers(ctx: HandlerContext) {
     setProjectMode(db, pid, z.enum(['strict', 'balanced', 'conservative', 'manual']).parse(mode))
     return selectionSummary(db, pid)
   })
+  handle(IPC.selPhotos, (id: unknown) => listReviewPhotos(db, v.id.parse(id)))
+  handle(IPC.selFavourite, (img: unknown, on: unknown) => { setFavourite(db, v.id.parse(img), z.boolean().parse(on)); return true as const })
   handle(IPC.selReset, (id: unknown) => ({ cleared: clearOverrides(db, v.id.parse(id)) }))
 
   // Reference photos: the user shows who the bride, groom and family are. Only paths chosen in Pixvani's own

@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, SelectionMode, SelectionSummary
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -101,6 +101,9 @@ export interface PixvaniApi {
     setMode(projectId: number, mode: SelectionMode): Promise<Result<SelectionSummary>>
     /** Removes all of the user's choices in a project. */
     reset(projectId: number): Promise<Result<{ cleared: number }>>
+    /** Phase 7 review grid: every photo with its decision. */
+    photos(projectId: number): Promise<Result<ReviewPhoto[]>>
+    setFavourite(imageId: number, on: boolean): Promise<Result<true>>
   }
   references: {
     list(projectId: number): Promise<Result<ReferenceFace[]>>
@@ -173,6 +176,8 @@ export const IPC = {
   selSet: 'selection:set',
   selSetMode: 'selection:setMode',
   selReset: 'selection:reset',
+  selPhotos: 'selection:photos',
+  selFavourite: 'selection:favourite',
   refsList: 'refs:list',
   refsPick: 'refs:pick',
   refsAdd: 'refs:add',

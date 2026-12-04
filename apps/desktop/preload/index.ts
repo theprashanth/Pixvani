@@ -81,7 +81,9 @@ const api: PixvaniApi = {
     summary: (id) => invoke(IPC.selSummary, id),
     set: (img, d) => invoke(IPC.selSet, img, d),
     setMode: (id, m) => invoke(IPC.selSetMode, id, m),
-    reset: (id) => invoke(IPC.selReset, id)
+    reset: (id) => invoke(IPC.selReset, id),
+    photos: (id) => invoke(IPC.selPhotos, id),
+    setFavourite: (img, on) => invoke(IPC.selFavourite, img, on)
   },
   references: {
     list: (id) => invoke(IPC.refsList, id),

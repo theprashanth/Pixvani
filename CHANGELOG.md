@@ -49,3 +49,8 @@
 - Keep / Leave out on any photo (migration 009 `selection_overrides`), per-photo reasons in details, a Selection card with mode and counts in Selections, and the "Best photo selection" step in Processing.
 - Ties and close calls (within 3 points) are flagged for review; the shot stays left out (user decision).
 - Phase 6 complete.
+
+### Phase 7: review workspace
+- Selections → All photos: a virtualised grid of every photo (only visible rows are drawn) with kept / left-out / to-check / favourite marks and filters.
+- Keyboard culling: ← → ↑ ↓, P keep, X leave out, A automatic, F favourite, Space full-size preview (original JPEG/PNG/WebP via `pixvani-media://orig/<id>`, read-only; RAW/HEIC from the thumbnail), C compare (1 / 2 / 3 keep left / right / both), Esc, ⌘Z undo, ⇧⌘Z redo (200 steps).
+- Migration 010 `favourites`. Help shortcuts updated.

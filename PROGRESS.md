@@ -118,5 +118,19 @@
 
 **Next:** Phase 7 — review workspace.
 
+## Phase 7 — Review workspace (2026-12-04) ✅
+**Implemented**
+- `components/ReviewGrid.tsx`: All photos view in Selections. Virtualised grid (absolute tiles, only visible rows ±2 rendered), filters (all / kept / left out / to check / favourites) with counts, and the current photo's decision and reason.
+- Full-size preview from the original (read-only protocol host `orig`, JPEG/PNG/WebP only; RAW/HEIC show the thumbnail and say so). Side-by-side compare with the next shot of the same group, picking with 1 / 2 / 3.
+- Keyboard shortcuts as listed in Help, undo/redo of every keep / leave-out / favourite (optimistic, then refreshed from the main process). Migration 010 `favourites`; `selection.photos` / `selection.setFavourite` IPC.
+
+**Validation:** real app on 10060220 (434 photos): grid, preview of the full-res original, and compare captured. The compare pick (1) stored keep/leave-out, and a favourite followed by ⌘Z left no favourite.
+
+**Tests executed:** `npm test` 81/81 (review list and favourites in `tests/selection.test.ts`), typecheck and lint clean.
+
+**Known limitations:** no zoom inside the preview. RAW files preview at thumbnail size (512 px). Undo history is per visit to the view. The wide-screen details panel of the Groups view is unchanged.
+
+**Next:** Phase 8 — export & reports.
+
 ## Moments layer (done)
 Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.

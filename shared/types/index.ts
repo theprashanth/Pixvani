@@ -226,6 +226,15 @@ export interface DuplicateGroup {
 export interface SelectionDecision { decision: 'keep' | 'reject' | 'undecided'; reason: string; review: boolean; auto: boolean; groupId: number | null }
 export interface SelectionSummary { total: number; keep: number; reject: number; undecided: number; review: number; overrides: number; mode: SelectionMode }
 
+/** Phase 7 review grid: one row per photo, in capture order. */
+export interface ReviewPhoto {
+  imageId: number; filename: string; captureTime: string | null; width: number | null; height: number | null; hasThumb: boolean
+  /** The browser can show the original (JPEG/PNG/WebP); RAW and HEIC are previewed from the thumbnail. */
+  previewable: boolean
+  groupId: number | null; groupKind: GroupKind | null; groupSize: number; score: number | null
+  selection: SelectionDecision; favourite: boolean
+}
+
 export interface DuplicateSummary {
   exact: { groups: number; photos: number }
   identical: { groups: number; photos: number }

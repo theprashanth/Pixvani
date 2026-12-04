@@ -35,11 +35,11 @@ export function Help() {
       <Card className="p-5 mt-4">
         <h3 className="text-[15px] font-semibold mb-2">Keyboard shortcuts (review workspace)</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[13px] text-fg-2">
-          {[['← / →', 'Navigate'], ['Space', 'Preview'], ['P', 'Select'], ['X', 'Exclude'], ['F', 'Favourite'], ['C', 'Compare'], ['Esc', 'Close preview'], ['⌘ Z', 'Undo']].map(([k, d]) => (
+          {[['← → ↑ ↓', 'Move'], ['Space', 'Preview'], ['P', 'Keep'], ['X', 'Leave out'], ['A', 'Automatic choice'], ['F', 'Favourite'], ['C', 'Compare (1 / 2 / 3 pick)'], ['Esc', 'Close preview'], ['⌘ Z', 'Undo'], ['⇧ ⌘ Z', 'Redo']].map(([k, d]) => (
             <div key={k} className="flex items-center gap-2"><kbd className="px-2 py-0.5 rounded border border-line bg-bg font-mono text-[12px] text-fg">{k}</kbd>{d}</div>
           ))}
         </div>
-        <p className="text-[12px] text-muted mt-3">The review workspace arrives in a later release.</p>
+        <p className="text-[12px] text-muted mt-3">In Selections → All photos. Nothing is ever deleted; leaving a photo out only excludes it from the selection.</p>
       </Card>
     </div>
   )
