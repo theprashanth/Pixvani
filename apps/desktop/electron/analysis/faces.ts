@@ -1,0 +1,157 @@
+/**
+ * Face-set and scene evidence for similar-shot grouping (Phase 4), plus anonymous person clustering.
+ * Pure and deterministic. Thresholds come from the M4 benchmark in AI_MODELS.md (SFace cosine:
+ * different people 99th percentile 0.26, same person 5th percentile 0.29; DINOv2 near-duplicates
+ * 5th percentile 0.89, different photos 99th percentile 0.66).
+ */
+
+export interface FaceVec {
+  emb: Float32Array      // SFace 128-D, L2-normalised
+  x: number; y: number; w: number; h: number // normalised bbox in the oriented image
+  sizePx: number         // short side in the 1600 px analysis image
+  score: number          // detector confidence
+  yaw: number            // -1..1 rough head turn
+}
+
+/** Two faces are the same person at or above this cosine similarity. */
+export const FACE_MATCH = 0.3
+/** Person clusters use a stricter threshold, so different people are not merged. */
+export const PERSON_CLUSTER = 0.4
+/** Photos whose scene embeddings are below this are different moments, whatever their hashes say. */
+export const SCENE_MIN = 0.7
+/** Scene similarity strong enough to relax pHash for a drifting sequence of the same people. */
+export const SCENE_STRONG = 0.85
+/** Faces smaller than this (px) are background faces: too small to identify or to decide a grouping. */
+export const MIN_SIGNIFICANT_PX = 24
+
+export function cosine(a: Float32Array, b: Float32Array): number {
+  let s = 0
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i]
+  return s
+}
+
+/** Faces that should decide grouping: identifiable size and not tiny next to the main subjects. */
+export function significant(faces: FaceVec[]): FaceVec[] {
+  if (faces.length === 0) return []
+  const maxSide = Math.max(...faces.map((f) => Math.sqrt(f.w * f.h)))
+  return faces.filter((f) => f.sizePx >= MIN_SIGNIFICANT_PX && Math.sqrt(f.w * f.h) >= 0.35 * maxSide)
+}
+
+/** A face that might be missing from another frame because of occlusion or a turn, not because the person left. */
+function weakFace(f: FaceVec): boolean {
+  const edge = f.x < 0.02 || f.y < 0.02 || f.x + f.w > 0.98 || f.y + f.h > 0.98
+  return f.score < 0.75 || Math.abs(f.yaw) > 0.6 || edge
+}
+
+/** Maximum-weight assignment (Hungarian, O(n³)) on similarity; returns pairs [i, j, sim] with sim ≥ minSim. */
+export function assign(sim: number[][], minSim: number): [number, number, number][] {
+  const n = sim.length, m = n ? sim[0].length : 0
+  if (!n || !m) return []
+  const N = Math.max(n, m)
+  const cost = (i: number, j: number) => (i < n && j < m && sim[i][j] >= minSim ? 1 - sim[i][j] : 2)
+  const u = new Float64Array(N + 1), v = new Float64Array(N + 1), p = new Int32Array(N + 1), way = new Int32Array(N + 1)
+  for (let i = 1; i <= N; i++) {
+    p[0] = i
+    let j0 = 0
+    const minv = new Float64Array(N + 1).fill(Infinity)
+    const used = new Uint8Array(N + 1)
+    do {
+      used[j0] = 1
+      const i0 = p[j0]
+      let delta = Infinity, j1 = 0
+      for (let j = 1; j <= N; j++) {
+        if (used[j]) continue
+        const cur = cost(i0 - 1, j - 1) - u[i0] - v[j]
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0 }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j }
+      }
+      for (let j = 0; j <= N; j++) {
+        if (used[j]) { u[p[j]] += delta; v[j] -= delta } else minv[j] -= delta
+      }
+      j0 = j1
+    } while (p[j0] !== 0)
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1 } while (j0)
+  }
+  const out: [number, number, number][] = []
+  for (let j = 1; j <= N; j++) {
+    const i = p[j] - 1, jj = j - 1
+    if (i < n && jj < m && sim[i][jj] >= minSim) out.push([i, jj, sim[i][jj]])
+  }
+  return out
+}
+
+export interface FaceEvidence {
+  verdict: 'same' | 'different' | 'unknown'
+  matched: number
+  meanSim: number | null
+  unmatched: number
+}
+
+/**
+ * Compares the people in two photos. Every significant face in one photo must reappear in the other
+ * (same identity by embedding, or same position for a face that turned or blinked). At most one
+ * unmatched face is tolerated, and only when it looks occluded/turned/cut off rather than a person
+ * who joined or left. So a new person joining (TC4) or a different family with the same couple (TC3)
+ * gives "different".
+ */
+export function compareFaces(A: FaceVec[] | null | undefined, B: FaceVec[] | null | undefined): FaceEvidence {
+  const none: FaceEvidence = { verdict: 'unknown', matched: 0, meanSim: null, unmatched: 0 }
+  if (!A || !B) return none // not analysed
+  const sa = significant(A), sb = significant(B)
+  if (sa.length === 0 && sb.length === 0) return none
+  // Match every face of A against every face of B (not only significant ones): a face that is large in one frame may be smaller in the next.
+  const sim = A.map((fa) => B.map((fb) => cosine(fa.emb, fb.emb)))
+  const pairs = assign(sim, FACE_MATCH)
+  const matchedA = new Set(pairs.map((p) => p[0])), matchedB = new Set(pairs.map((p) => p[1]))
+  // Position fallback: unmatched faces at nearly the same place in both frames are the same person looking away/blinking.
+  const looseA = A.map((_, i) => i).filter((i) => !matchedA.has(i))
+  const looseB = B.map((_, j) => j).filter((j) => !matchedB.has(j))
+  let posMatches = 0
+  for (const i of looseA) {
+    const fa = A[i]
+    const j = looseB.find((jj) => {
+      const fb = B[jj]
+      const dx = (fa.x + fa.w / 2) - (fb.x + fb.w / 2), dy = (fa.y + fa.h / 2) - (fb.y + fb.h / 2)
+      // Only for a face that looks turned/occluded/blinking and still weakly resembles the other: in posed shots
+      // different people stand at the same spots, so position alone must never identify someone.
+      return !matchedB.has(jj) && (weakFace(fa) || weakFace(fb)) && sim[i][jj] >= 0.1 && Math.hypot(dx, dy) < 0.6 * Math.max(fa.w, fb.w) && Math.abs(Math.log((fa.w * fa.h) / (fb.w * fb.h))) < 0.7
+    })
+    if (j != null) { matchedA.add(i); matchedB.add(j); posMatches++ }
+  }
+  const unmatchedSig = [...sa.filter((f) => !matchedA.has(A.indexOf(f))), ...sb.filter((f) => !matchedB.has(B.indexOf(f)))]
+  const meanSim = pairs.length ? pairs.reduce((s, p) => s + p[2], 0) / pairs.length : null
+  const matched = pairs.length + posMatches
+  const people = Math.max(sa.length, sb.length)
+  if (unmatchedSig.length === 0 && pairs.length > 0) return { verdict: 'same', matched, meanSim, unmatched: 0 }
+  if (unmatchedSig.length === 1 && people >= 2 && pairs.length >= 1 && weakFace(unmatchedSig[0])) return { verdict: 'same', matched, meanSim, unmatched: 1 }
+  if (pairs.length === 0 && posMatches === 0 && (sa.length === 0 || sb.length === 0) && people === 1) return { ...none, unmatched: 1 } // one person turned fully away: no evidence either way
+  return { verdict: 'different', matched, meanSim, unmatched: unmatchedSig.length }
+}
+
+/**
+ * Anonymous person clusters (leader clustering on normalised centroids, O(faces × people)).
+ * Only significant-size faces are clustered; the rest stay unassigned. Returns cluster index per face or -1.
+ */
+export function clusterPeople(faces: { emb: Float32Array; sizePx: number }[]): number[] {
+  const cents: Float32Array[] = []
+  const sums: Float32Array[] = []
+  const out = new Array<number>(faces.length).fill(-1)
+  const order = faces.map((_, i) => i).sort((a, b) => faces[b].sizePx - faces[a].sizePx || a - b) // big, clear faces seed clusters
+  for (const i of order) {
+    const f = faces[i]
+    if (f.sizePx < MIN_SIGNIFICANT_PX) continue
+    let best = -1, bestSim = PERSON_CLUSTER
+    for (let k = 0; k < cents.length; k++) { const s = cosine(f.emb, cents[k]); if (s >= bestSim) { bestSim = s; best = k } }
+    if (best < 0) { best = cents.length; cents.push(new Float32Array(f.emb)); sums.push(new Float32Array(f.emb)) }
+    else {
+      const sm = sums[best]
+      for (let d = 0; d < sm.length; d++) sm[d] += f.emb[d]
+      let n = 0
+      for (let d = 0; d < sm.length; d++) n += sm[d] * sm[d]
+      n = Math.sqrt(n) || 1
+      for (let d = 0; d < sm.length; d++) cents[best][d] = sm[d] / n
+    }
+    out[i] = best
+  }
+  return out
+}

@@ -35,7 +35,7 @@ export class EngineManager extends EventEmitter {
   private stopping = false
   private status: EngineStatus = this.make('initializing', 'Starting local AI engine…')
 
-  constructor(private appRoot: string) { super() }
+  constructor(private appRoot: string, private modelsDir?: string) { super() }
 
   getStatus(): EngineStatus { return this.status }
 
@@ -58,7 +58,7 @@ export class EngineManager extends EventEmitter {
       this.setStatus(this.make('error', 'Engine worker files are missing from this installation.'))
       return this.status
     }
-    const proc = spawn(python, ['-u', worker], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
+    const proc = spawn(python, ['-u', worker], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...(this.modelsDir ? { PIXVANI_MODELS_DIR: this.modelsDir } : {}) } })
     this.proc = proc
     createInterface({ input: proc.stdout }).on('line', (line) => this.onLine(line))
     let stderrTail = ''
@@ -90,7 +90,7 @@ export class EngineManager extends EventEmitter {
       if (!h.capabilities.core_imaging) {
         this.setStatus(this.make('error', 'Core imaging libraries (NumPy, OpenCV, Pillow) are missing. Run "npm run engine:setup".', extra))
       } else if (missingModels.length > 0) {
-        this.setStatus(this.make('error', `Required AI models not installed: ${missingModels.map((m) => m.id).join(', ')}`, extra))
+        this.setStatus(this.make('error', `AI models not installed (${missingModels.map((m) => m.id).join(', ')}). Install them in Settings → AI Engine.`, extra))
       } else {
         this.setStatus(this.make('ready', 'Local engine ready', extra))
       }

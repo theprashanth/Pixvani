@@ -40,7 +40,10 @@ const api: PixvaniApi = {
   engine: {
     status: () => invoke(IPC.engineStatus),
     restart: () => invoke(IPC.engineRestart),
-    onStatus: (cb) => listen(IPC.engineStatusEvent, cb)
+    onStatus: (cb) => listen(IPC.engineStatusEvent, cb),
+    models: () => invoke(IPC.engineModels),
+    installModels: () => invoke(IPC.engineInstallModels),
+    onInstallProgress: (cb) => listen(IPC.engineInstallProgress, cb)
   },
   processing: {
     start: (id) => invoke(IPC.procStart, id),
@@ -62,7 +65,16 @@ const api: PixvaniApi = {
     dismiss: (g, d) => invoke(IPC.groupsDismiss, g, d),
     removeMember: (g, i) => invoke(IPC.groupsRemoveMember, g, i),
     reset: (g) => invoke(IPC.groupsReset, g),
-    regroup: (id) => invoke(IPC.groupsRegroup, id)
+    regroup: (id) => invoke(IPC.groupsRegroup, id),
+    merge: (ids) => invoke(IPC.groupsMerge, ids),
+    split: (g, ids) => invoke(IPC.groupsSplit, g, ids)
+  },
+  faces: {
+    summary: (id) => invoke(IPC.facesSummary, id),
+    forImages: (ids) => invoke(IPC.facesForImages, ids),
+    people: (id) => invoke(IPC.facesPeople, id),
+    setLabel: (c, l) => invoke(IPC.facesSetLabel, c, l),
+    clear: (id) => invoke(IPC.facesClear, id)
   },
   cache: {
     info: () => invoke(IPC.cacheInfo),

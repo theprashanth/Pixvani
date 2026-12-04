@@ -1,0 +1,72 @@
+import os
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+ENGINE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ENGINE_DIR)
+
+from pixvani_engine import models  # noqa: E402
+from pixvani_engine.faces import analyze  # noqa: E402
+
+TEST_MODELS = os.environ.get("PIXVANI_TEST_MODELS", os.path.expanduser("~/.cache/pixvani-test-models"))
+
+
+class RegistryTests(unittest.TestCase):
+    def test_registry_is_complete_and_pinned(self):
+        reg = models.registry()
+        self.assertEqual({m["id"] for m in reg}, {"yunet-face-detector", "sface-face-embedding", "dinov2-small"})
+        for m in reg:
+            self.assertRegex(m["sha256"], r"^[0-9a-f]{64}$")
+            self.assertIn(m["license"], {"MIT", "Apache-2.0"})
+            self.assertTrue(m["url"].startswith("https://"))
+
+    def test_not_installed_without_verified_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "face_detection_yunet_2023mar.onnx"), "wb").write(b"x" * 232589)  # right size, wrong bytes
+            os.environ["PIXVANI_MODELS_DIR"] = d
+            try:
+                self.assertTrue(all(not s["installed"] for s in models.status()))
+            finally:
+                del os.environ["PIXVANI_MODELS_DIR"]
+
+
+class NmsTests(unittest.TestCase):
+    def test_merges_overlapping_detections_keeping_the_best(self):
+        a = np.zeros(15, np.float32); a[:4] = [10, 10, 50, 50]; a[14] = 0.9
+        b = a.copy(); b[:4] = [12, 12, 50, 50]; b[14] = 0.95
+        c = a.copy(); c[:4] = [200, 200, 40, 40]; c[14] = 0.7
+        out = analyze.nms([a, b, c])
+        self.assertEqual(len(out), 2)
+        self.assertAlmostEqual(float(out[0][14]), 0.95, places=5)
+
+
+@unittest.skipUnless(os.path.isdir(TEST_MODELS), "models not installed (run npm test once to install them)")
+class AnalyzeTests(unittest.TestCase):
+    def setUp(self):
+        os.environ["PIXVANI_MODELS_DIR"] = TEST_MODELS
+
+    def tearDown(self):
+        os.environ.pop("PIXVANI_MODELS_DIR", None)
+
+    def test_photo_without_faces_gets_scene_embedding_and_no_faces(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "sky.jpg")
+            Image.new("RGB", (1200, 800), (90, 140, 210)).save(p)
+            before = open(p, "rb").read()
+            r = analyze.analyze_batch([{"id": 1, "path": p}], 1)[0]
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["faces"], [])
+            emb = np.frombuffer(__import__("base64").b64decode(r["image_embedding"]), "<f4")
+            self.assertEqual(emb.shape, (384,))
+            self.assertAlmostEqual(float(np.linalg.norm(emb)), 1.0, places=3)
+            self.assertEqual(open(p, "rb").read(), before)  # source untouched
+
+    def test_missing_file_is_reported(self):
+        r = analyze.analyze_batch([{"id": 2, "path": "/nonexistent/x.jpg"}], 1)[0]
+        self.assertFalse(r["ok"])
+        self.assertTrue(r.get("missing"))

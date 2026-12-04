@@ -1,19 +1,26 @@
 import type { DuplicateGroup, GroupKind } from '../../shared/types'
 import type { DupGroup, DupItem } from '../../apps/desktop/electron/analysis/duplicates'
 import { transaction, type Db } from '../connection'
+import { f32 } from './faces'
+import type { FaceVec } from '../../apps/desktop/electron/analysis/faces'
 
 /** Images that are ready for grouping: thumbnails + fingerprints done, not missing. RAW files with a JPEG companion travel with that JPEG. */
 export function loadDupItems(db: Db, projectId: number): DupItem[] {
   const rows = db.prepare(`
-    SELECT i.id, i.sha256, i.phash, i.dhash, i.pixel_sig, i.capture_time, i.rel_path, i.width, i.height, i.size_bytes
+    SELECT i.id, i.sha256, i.phash, i.dhash, i.pixel_sig, i.capture_time, i.rel_path, i.width, i.height, i.size_bytes, i.face_status, i.image_embedding
     FROM images i
     WHERE i.project_id = ? AND i.hash_status = 'done' AND i.meta_status = 'done'
       AND NOT (i.is_raw = 1 AND EXISTS (SELECT 1 FROM images j WHERE j.project_id = i.project_id AND j.companion_key = i.companion_key AND j.is_raw = 0 AND j.meta_status != 'missing'))
       AND i.id NOT IN (SELECT m.image_id FROM similarity_group_members m JOIN similarity_groups g ON g.id = m.group_id WHERE g.project_id = ? AND g.manual = 1)`)
-    .all(projectId, projectId) as { id: number; sha256: string | null; phash: string; dhash: string; pixel_sig: Uint8Array | null; capture_time: string | null; rel_path: string; width: number | null; height: number | null; size_bytes: number }[]
+    .all(projectId, projectId) as { id: number; sha256: string | null; phash: string; dhash: string; pixel_sig: Uint8Array | null; capture_time: string | null; rel_path: string; width: number | null; height: number | null; size_bytes: number; face_status: string; image_embedding: Uint8Array | null }[]
+  // Phase 4 face data (only for analysed photos; others fall back to hash-only grouping)
+  const faceRows = db.prepare('SELECT image_id, x, y, w, h, size_px, confidence, yaw, embedding FROM faces WHERE project_id = ?').all(projectId) as { image_id: number; x: number; y: number; w: number; h: number; size_px: number; confidence: number; yaw: number | null; embedding: Uint8Array }[]
+  const facesBy = new Map<number, FaceVec[]>()
+  for (const f of faceRows) (facesBy.get(f.image_id) ?? facesBy.set(f.image_id, []).get(f.image_id)!).push({ emb: f32(f.embedding), x: f.x, y: f.y, w: f.w, h: f.h, sizePx: f.size_px, score: f.confidence, yaw: f.yaw ?? 0 })
   return rows.map((r) => ({
     id: r.id, sha256: r.sha256, phash: BigInt('0x' + r.phash), dhash: BigInt('0x' + r.dhash), sig: r.pixel_sig ? new Uint8Array(r.pixel_sig) : null,
-    captureMs: r.capture_time ? Date.parse(r.capture_time + 'Z') : null, orderKey: r.rel_path, pixels: (r.width ?? 0) * (r.height ?? 0), sizeBytes: r.size_bytes
+    captureMs: r.capture_time ? Date.parse(r.capture_time + 'Z') : null, orderKey: r.rel_path, pixels: (r.width ?? 0) * (r.height ?? 0), sizeBytes: r.size_bytes,
+    faces: r.face_status === 'done' ? (facesBy.get(r.id) ?? []) : null, embedding: r.face_status === 'done' && r.image_embedding ? f32(r.image_embedding) : null
   }))
 }
 
@@ -46,7 +53,7 @@ export function listGroups(db: Db, projectId: number, opts: { kind?: GroupKind |
 
 function hydrateGroup(db: Db, r: GroupRow): DuplicateGroup {
   const members = db.prepare(`SELECT i.id imageId, i.filename, i.rel_path relPath, i.size_bytes sizeBytes, i.width, i.height, i.capture_time captureTime,
-      i.thumb_path IS NOT NULL hasThumb, m.phash_distance phashDistance, m.exact_of_image_id exactOf
+      i.thumb_path IS NOT NULL hasThumb, i.face_count faceCount, m.phash_distance phashDistance, m.exact_of_image_id exactOf
     FROM similarity_group_members m JOIN images i ON i.id = m.image_id WHERE m.group_id = ?
     ORDER BY i.capture_time IS NULL, i.capture_time, i.rel_path`).all(r.id) as unknown as DuplicateGroup['members']
   return {
@@ -116,4 +123,45 @@ export function resetGroup(db: Db, groupId: number) {
 export function uniqueCount(db: Db, projectId: number): number {
   return (db.prepare(`SELECT COUNT(*) n FROM images i WHERE i.project_id = ? AND i.hash_status = 'done' AND i.meta_status = 'done'
     AND i.id NOT IN (SELECT m.image_id FROM similarity_group_members m JOIN similarity_groups g ON g.id = m.group_id WHERE g.project_id = ? AND g.dismissed = 0)`).get(projectId, projectId) as { n: number }).n
+}
+
+/** Merges several groups into the first. The result is a locked, user-made similar group. */
+export function mergeGroups(db: Db, groupIds: number[]): number {
+  const ids = [...new Set(groupIds)]
+  if (ids.length < 2) throw new Error('Choose at least two groups to merge.')
+  return transaction(db, () => {
+    const gs = ids.map((id) => getGroup(db, id))
+    if (gs.some((g) => !g)) throw new Error('Group not found')
+    if (new Set(gs.map((g) => g!.projectId)).size > 1) throw new Error('Groups belong to different projects.')
+    const [target, ...rest] = gs as (DuplicateGroup & { projectId: number })[]
+    for (const g of rest) {
+      db.prepare('UPDATE similarity_group_members SET group_id = ? WHERE group_id = ?').run(target.id, g.id)
+      db.prepare('DELETE FROM similarity_groups WHERE id = ?').run(g.id)
+    }
+    db.prepare("UPDATE similarity_groups SET kind = CASE WHEN kind = 'similar' THEN kind ELSE ? END, dismissed = 0 WHERE id = ?").run(rest.some((g) => g.kind !== target.kind) ? 'similar' : target.kind, target.id)
+    lock(db, target.id)
+    return target.id
+  })
+}
+
+/** Moves photos out of a group into a new locked group of their own. Returns the new group's id. */
+export function splitGroup(db: Db, groupId: number, imageIds: number[]): number {
+  return transaction(db, () => {
+    const g = getGroup(db, groupId)
+    if (!g) throw new Error('Group not found')
+    const move = [...new Set(imageIds)]
+    if (move.length === 0 || move.length >= g.members.length) throw new Error('Choose some, but not all, photos to split off.')
+    if (!move.every((id) => g.members.some((m) => m.imageId === id))) throw new Error('That photo is not in this group.')
+    const nid = Number(db.prepare(`INSERT INTO similarity_groups (project_id, kind, representative_image_id, confidence, confidence_label, manual, dismissed) VALUES (?, 'similar', ?, 1, 'high', 1, ?)`)
+      .run(g.projectId, move[0], move.length < 2 ? 1 : 0).lastInsertRowid)
+    for (const id of move) {
+      db.prepare('UPDATE similarity_group_members SET group_id = ?, exact_of_image_id = NULL WHERE group_id = ? AND image_id = ?').run(nid, groupId, id)
+      db.prepare('UPDATE similarity_group_members SET exact_of_image_id = NULL WHERE group_id = ? AND exact_of_image_id = ?').run(groupId, id)
+    }
+    const left = g.members.filter((m) => !move.includes(m.imageId))
+    if (g.representativeId != null && move.includes(g.representativeId)) db.prepare('UPDATE similarity_groups SET representative_image_id = ? WHERE id = ?').run(left[0].imageId, groupId)
+    if (left.length < 2) db.prepare('UPDATE similarity_groups SET dismissed = 1 WHERE id = ?').run(groupId)
+    lock(db, groupId)
+    return nid
+  })
 }

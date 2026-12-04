@@ -13,8 +13,8 @@ const PIPELINE = [
   { key: 'discovery', label: 'Discover photos' },
   { key: 'metadata', label: 'Metadata & thumbnails' },
   { key: 'fingerprints', label: 'Fingerprints' },
-  { key: 'grouping', label: 'Duplicate groups' },
-  { key: 'faces', label: 'Face-aware grouping', future: 'Phase 4' },
+  { key: 'faces', label: 'Faces & people' },
+  { key: 'grouping', label: 'Face-aware groups' },
   { key: 'quality', label: 'Quality analysis', future: 'Phase 5' },
   { key: 'selection', label: 'Best photo selection', future: 'Phase 6' }
 ] as const

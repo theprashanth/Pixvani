@@ -1,0 +1,184 @@
+"""Phase 4: face detection (YuNet), face embeddings (SFace) and image embeddings (DINOv2 ViT-S/14).
+
+Each photo is decoded once from the original file (read-only), orientation-corrected and scaled to
+ANALYSIS_SIDE on its long side. Detection runs on the whole image (score >= 0.6) plus a 2x-upscaled
+2x2 tiled pass (score >= 0.8) so small faces in group photos are found; results are merged by NMS.
+Measured on the M4 (AI_MODELS.md): ~0.35 s/photo for detection on CPU.
+
+Models are loaded once per worker thread (OpenCV's YuNet/SFace objects are not thread-safe);
+the ONNX Runtime session for DINOv2 is shared.
+"""
+from __future__ import annotations
+
+import base64
+import math
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import cv2
+import numpy as np
+from PIL import Image, ImageOps
+
+from pixvani_engine import models
+from pixvani_engine.scanner.metadata import RAW_EXT, _open_raw_preview
+
+ANALYSIS_SIDE = 1600
+FULL_THRESHOLD = 0.6
+TILE_THRESHOLD = 0.8
+MIN_FACE_PX = 12
+
+_local = threading.local()
+_dino_lock = threading.Lock()
+_dino: Any = None
+
+
+class ModelsMissing(RuntimeError):
+    pass
+
+
+def _paths() -> tuple[str, str, str]:
+    p = [models.model_path(m) for m in ("yunet-face-detector", "sface-face-embedding", "dinov2-small")]
+    if not all(p):
+        raise ModelsMissing("required AI models are not installed")
+    return p[0], p[1], p[2]  # type: ignore[return-value]
+
+
+def _thread_models() -> tuple[Any, Any]:
+    if getattr(_local, "det", None) is None:
+        det_p, rec_p, _ = _paths()
+        _local.det = cv2.FaceDetectorYN.create(det_p, "", (320, 320), FULL_THRESHOLD, 0.3, 5000)
+        _local.rec = cv2.FaceRecognizerSF.create(rec_p, "")
+    return _local.det, _local.rec
+
+
+def _dino_session() -> Any:
+    global _dino
+    with _dino_lock:
+        if _dino is None:
+            import onnxruntime as ort  # type: ignore
+
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 2
+            _dino = ort.InferenceSession(_paths()[2], sess_options=opts, providers=["CPUExecutionProvider"])
+    return _dino
+
+
+def load_oriented(path: str, max_side: int = ANALYSIS_SIDE) -> np.ndarray:
+    """Read-only decode → orientation-corrected BGR array, long side ≤ max_side."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in RAW_EXT:
+        img, _ = _open_raw_preview(path)
+    else:
+        img = Image.open(path)
+    with img:
+        if img.format == "JPEG":
+            img.draft("RGB", (max_side, max_side))
+        if ext not in RAW_EXT:
+            img = ImageOps.exif_transpose(img)
+        img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+        rgb = np.asarray(img.convert("RGB"))
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+def _iou(a: np.ndarray, b: np.ndarray) -> float:
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    inter = iw * ih
+    return float(inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9))
+
+
+def nms(rows: list[np.ndarray], thr: float = 0.4) -> list[np.ndarray]:
+    keep: list[np.ndarray] = []
+    for r in sorted(rows, key=lambda r: -float(r[14])):
+        if all(_iou(r, k) < thr for k in keep):
+            keep.append(r)
+    return keep
+
+
+def detect(det: Any, im: np.ndarray) -> list[np.ndarray]:
+    """YuNet rows: x, y, w, h, 5 landmarks (x, y), score — in `im` pixel coordinates."""
+    def run(x: np.ndarray, thr: float) -> list[np.ndarray]:
+        det.setInputSize((x.shape[1], x.shape[0]))
+        det.setScoreThreshold(thr)
+        _, f = det.detect(x)
+        return [] if f is None else [r.astype(np.float32) for r in f]
+
+    rows = run(im, FULL_THRESHOLD)
+    up = cv2.resize(im, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
+    H, W = up.shape[:2]
+    th, tw = H // 2 + H // 8, W // 2 + W // 8
+    for y in (0, H - th):
+        for x in (0, W - tw):
+            for r in run(up[y:y + th, x:x + tw], TILE_THRESHOLD):
+                r = r.copy()
+                r[[0, 4, 6, 8, 10, 12]] += x
+                r[[1, 5, 7, 9, 11, 13]] += y
+                r[:14] /= 2
+                rows.append(r)
+    return [r for r in nms(rows) if min(r[2], r[3]) >= MIN_FACE_PX]
+
+
+def _pose(r: np.ndarray) -> tuple[float, float]:
+    """Roll (degrees, eye line) and a rough yaw proxy (-1..1, nose offset between the eyes)."""
+    re, le, nose = r[4:6], r[6:8], r[8:10]
+    roll = math.degrees(math.atan2(le[1] - re[1], le[0] - re[0]))
+    span = le[0] - re[0]
+    yaw = float(np.clip(((nose[0] - re[0]) / span - 0.5) * 2, -1, 1)) if abs(span) > 1e-3 else 0.0
+    return round(roll, 1), round(yaw, 2)
+
+
+def image_embedding(im: np.ndarray) -> np.ndarray:
+    s = _dino_session()
+    x = cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2RGB), (224, 224), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+    x = ((x - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)).transpose(2, 0, 1)[None].astype(np.float32)
+    cls = s.run(None, {s.get_inputs()[0].name: x})[0][0, 0]
+    return cls / (np.linalg.norm(cls) + 1e-9)
+
+
+def b64(v: np.ndarray) -> str:
+    return base64.b64encode(np.asarray(v, dtype="<f4").tobytes()).decode()
+
+
+def analyze_one(item: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"id": item["id"], "ok": False}
+    try:
+        det, rec = _thread_models()
+        im = load_oriented(item["path"])
+        h, w = im.shape[:2]
+        faces = []
+        for r in detect(det, im):
+            feat = rec.feature(rec.alignCrop(im, r)).ravel()
+            feat = feat / (np.linalg.norm(feat) + 1e-9)
+            roll, yaw = _pose(r)
+            faces.append({
+                "bbox": [round(float(r[0]) / w, 5), round(float(r[1]) / h, 5), round(float(r[2]) / w, 5), round(float(r[3]) / h, 5)],
+                "landmarks": [round(float(v) / (w if i % 2 == 0 else h), 5) for i, v in enumerate(r[4:14])],
+                "score": round(float(r[14]), 4),
+                "size_px": round(float(min(r[2], r[3])), 1),
+                "roll": roll, "yaw": yaw,
+                "embedding": b64(feat),
+            })
+        out.update({"ok": True, "width": w, "height": h, "faces": faces, "image_embedding": b64(image_embedding(im))})
+    except ModelsMissing as exc:
+        out["error"] = str(exc)
+        out["models_missing"] = True
+    except FileNotFoundError as exc:
+        out["error"] = f"file not found: {exc.filename}"
+        out["missing"] = True
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = (str(exc) or exc.__class__.__name__)[:300]
+    return out
+
+
+_pool: ThreadPoolExecutor | None = None
+
+
+def analyze_batch(items: list[dict[str, Any]], workers: int = 3) -> list[dict[str, Any]]:
+    global _pool
+    workers = max(1, min(workers, 6))
+    if _pool is None or _pool._max_workers != workers:  # noqa: SLF001
+        _pool = ThreadPoolExecutor(max_workers=workers)
+    cv2.setNumThreads(2)
+    return list(_pool.map(analyze_one, items))

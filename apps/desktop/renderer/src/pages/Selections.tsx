@@ -1,8 +1,8 @@
-import { Ban, Check, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, Sparkles, SquareCheckBig, TriangleAlert, Undo2, X } from 'lucide-react'
+import { Ban, Check, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { DuplicateGroup, DuplicateSummary, GroupKind, SimilaritySensitivity } from '@shared/types'
+import type { DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
-import { Button, Card, EmptyState } from '../components/ui'
+import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
@@ -13,9 +13,11 @@ const KIND_LABEL: Record<GroupKind, string> = { exact: 'Exact duplicates', ident
 const KIND_HELP: Record<GroupKind, string> = {
   exact: 'Byte-for-byte identical files (same SHA-256). One copy is kept.',
   identical: 'Same picture saved differently (re-encoded, resized or metadata changed). The highest-resolution copy is kept.',
-  similar: 'Repeated shots of what looks like the same setup, based on overall image appearance. Preliminary: face-aware grouping (Phase 4) and quality-based best-photo selection (Phases 5–6) refine these.'
+  similar: 'Repeated shots of the same moment: the same people (matched by face) in the same scene. A new person joining, a different family or a different moment starts a new group. Quality-based best-photo selection arrives in Phases 5–6.'
 }
 const PAGE = 30
+const LABELS: PersonLabel[] = ['bride', 'groom', 'family', 'friend', 'relative']
+type FaceMap = Record<number, FaceBox[]>
 
 export function Selections() {
   const { projects, pageParams, progress, navigate, toast } = useApp()
@@ -28,6 +30,12 @@ export function Selections() {
   const [focus, setFocus] = useState<{ group: DuplicateGroup; imageId: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [lastAction, setLastAction] = useState<{ label: string; undo: () => Promise<unknown> } | null>(null)
+  const [faces, setFaces] = useState<FaceMap>({})
+  const [faceSummary, setFaceSummary] = useState<FaceSummary | null>(null)
+  const [people, setPeople] = useState<PersonCluster[]>([])
+  const [showFaces, setShowFaces] = useState(true)
+  const [mergeSel, setMergeSel] = useState<number[]>([])
+  const [clearFaces, setClearFaces] = useState(false)
   const prefs = useApp((s) => s.prefs)
   const updatePrefs = useApp((s) => s.updatePrefs)
   const locked = isRunning(progress) && progress?.projectId === projectId
@@ -42,6 +50,11 @@ export function Selections() {
     setSummary(s)
     setGroups(append ? [...groups, ...list] : list)
     setMore(g.length === PAGE)
+    const ids = list.flatMap((x) => x.members.filter((m) => m.faceCount).map((m) => m.imageId))
+    const [fm, fs, pp] = await Promise.all([ids.length ? call(px.faces.forImages(ids.slice(0, 500))) : Promise.resolve({} as FaceMap), call(px.faces.summary(projectId)), call(px.faces.people(projectId))])
+    setFaces((f) => (append ? { ...f, ...fm } : fm))
+    setFaceSummary(fs)
+    setPeople(pp)
   }, [projectId, filter, groups])
 
   useEffect(() => { void load(false).catch((e) => toast('error', e.message)) }, [projectId, filter]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,6 +76,10 @@ export function Selections() {
       setSummary(await call(api().groups.summary(projectId!)))
       setLastAction(undo ? { label, undo } : null)
       if (updated === true) await load(false)
+      else {
+        const ids = updated.members.filter((m) => m.faceCount).map((m) => m.imageId)
+        if (ids.length) { const fm = await call(api().faces.forImages(ids)); setFaces((f) => ({ ...f, ...fm })) }
+      }
     } catch (e) { toast('error', (e as Error).message) } finally { setBusy(false) }
   }
 
@@ -123,6 +140,30 @@ export function Selections() {
               onClick={() => void apply('Re-run grouping', async () => { await call(px.groups.regroup(projectId)); return true as const })}>Re-run grouping</Button>
             <p className="text-[11px] text-muted mt-2">Groups you edited are kept as they are.</p>
           </Card>
+          <Card className="p-4" data-testid="people">
+            <div className="flex items-center gap-2 text-[13px] font-semibold"><Users className="size-4" />People</div>
+            {faceSummary && faceSummary.analysed === 0 ? (
+              <p className="text-[12px] text-muted mt-2">No face analysis yet. Install the AI models in Settings, then process this project again.</p>
+            ) : faceSummary && (
+              <>
+                <p className="text-[12px] text-fg-2 mt-1">{formatCount(faceSummary.faces)} faces in {formatCount(faceSummary.analysed)} photos · {formatCount(people.length)} recurring people{faceSummary.pending > 0 && <span className="text-warning"> · {formatCount(faceSummary.pending)} not analysed</span>}</p>
+                <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-[220px] overflow-auto">
+                  {people.slice(0, 40).map((p) => (
+                    <div key={p.id} className="flex flex-col items-center gap-0.5" title={`Seen in ${p.photoCount} photo(s)`}>
+                      {p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} /> : <div className="size-11 rounded-full bg-bg" />}
+                      <select aria-label="Optional label" className="w-full text-[9px] bg-transparent text-fg-2 text-center" value={p.label ?? ''} disabled={locked}
+                        onChange={async (e) => { const l = (e.target.value || null) as PersonLabel | null; try { await call(px.faces.setLabel(p.id, l)); setPeople((ps) => ps.map((x) => (x.id === p.id ? { ...x, label: l } : x))) } catch (err) { toast('error', (err as Error).message) } }}>
+                        <option value="">{p.photoCount}×</option>
+                        {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <label className="flex items-center gap-2 text-[12px] mt-3"><input type="checkbox" checked={showFaces} onChange={(e) => setShowFaces(e.target.checked)} />Show face boxes</label>
+            <button className="text-[11px] text-muted hover:text-error mt-2 underline" disabled={locked} onClick={() => setClearFaces(true)}>Clear facial data for this project</button>
+          </Card>
         </div>
 
         {/* Centre */}
@@ -135,11 +176,20 @@ export function Selections() {
             </Card>
           )}
           {filter !== 'review' && filter !== 'dismissed' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
+          {mergeSel.length > 0 && (
+            <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
+              <Combine className="size-4 text-primary" /><span className="flex-1">{mergeSel.length} group(s) selected</span>
+              <Button size="sm" variant="ghost" onClick={() => setMergeSel([])}>Clear</Button>
+              <Button size="sm" disabled={mergeSel.length < 2 || locked || busy} onClick={() => { const ids = mergeSel; setMergeSel([]); void apply('Groups merged', async () => { await call(px.groups.merge(ids)); return true as const }) }}>Merge into one group</Button>
+            </Card>
+          )}
           {groups.length === 0 ? (
             <Card className="p-6"><EmptyState icon={<Check />} title={filter === 'review' ? 'No groups need review' : 'No groups here'}
               body={filter === 'review' ? 'Every group was identified with high confidence or has been reviewed.' : 'Pixvani did not find any groups of this kind.'} /></Card>
           ) : groups.map((g) => (
             <GroupCard key={g.id} g={g} projectId={projectId} disabled={locked || busy} focusId={focus?.group.id === g.id ? focus.imageId : null}
+              faces={showFaces ? faces : {}} selected={mergeSel.includes(g.id)} onSelect={(on) => setMergeSel((s) => (on ? [...s, g.id] : s.filter((x) => x !== g.id)))}
+              onSplit={(ids) => void apply('Photos moved to a new group', async () => { await call(px.groups.split(g.id, ids)); return true as const })}
               onFocus={(imageId) => setFocus({ group: g, imageId })}
               onKeep={(imageId) => { const prev = g.representativeId; void apply('Kept photo changed', () => call(px.groups.setRepresentative(g.id, imageId)), prev ? () => call(px.groups.setRepresentative(g.id, prev)) : undefined) }}
               onRemove={(imageId) => void apply('Photo removed from group', () => call(px.groups.removeMember(g.id, imageId)))}
@@ -153,26 +203,57 @@ export function Selections() {
         {/* Right panel */}
         <div className="hidden 2xl:block sticky top-4">
           <Card className="p-4">
-            {focus ? <PhotoDetails group={focus.group} imageId={focus.imageId} projectId={projectId} /> : (
+            {focus ? <PhotoDetails group={focus.group} imageId={focus.imageId} projectId={projectId} faces={showFaces ? faces[focus.imageId] ?? [] : []} /> : (
               <div className="text-center py-10 text-[13px] text-muted"><Eye className="size-6 mx-auto mb-2" />Select a photo to see its details.</div>
             )}
           </Card>
         </div>
       </div>
+      <ConfirmDialog open={clearFaces} onClose={() => setClearFaces(false)} title="Clear facial data for this project?" confirmLabel="Clear facial data" danger
+        body={<p className="text-[14px]">Permanently deletes the detected faces, face and scene embeddings and person clusters (with your labels) of this project. Photos, groups and your review decisions are kept.</p>}
+        onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
     </div>
   )
 }
 
-function GroupCard({ g, projectId, disabled, focusId, onFocus, onKeep, onRemove, onConfirm, onDismiss, onReset }: {
-  g: DuplicateGroup; projectId: number; disabled: boolean; focusId: number | null; onFocus: (id: number) => void
-  onKeep: (id: number) => void; onRemove: (id: number) => void; onConfirm: () => void; onDismiss: () => void; onReset: () => void
+/** A photo with face boxes drawn over it. The frame takes the photo's own aspect ratio so boxes line up. */
+function FaceFrame({ projectId, m, faces, className }: { projectId: number; m: DuplicateGroup['members'][number]; faces: FaceBox[]; className?: string }) {
+  const ratio = m.width && m.height ? m.width / m.height : 4 / 3
+  return (
+    <div className={cx('relative max-w-full max-h-full', className)} style={{ aspectRatio: ratio }}>
+      {m.hasThumb ? <img src={thumbUrl(projectId, m.imageId)} alt={m.filename} className="absolute inset-0 size-full object-fill" /> : <ImageIcon className="size-8 text-muted m-auto" />}
+      {faces.map((f) => (
+        <span key={f.id} data-face className={cx('absolute border-[1.5px] rounded-sm pointer-events-none', f.label ? 'border-primary' : f.clusterId ? 'border-white/90' : 'border-white/50 border-dashed')}
+          style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%`, boxShadow: '0 0 0 1px rgba(0,0,0,.35)' }}>
+          {f.label && <span className="absolute -top-4 left-0 text-[9px] px-1 rounded bg-primary text-white capitalize whitespace-nowrap">{f.label}</span>}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function FaceCrop({ projectId, imageId, box }: { projectId: number; imageId: number; box: { x: number; y: number; w: number; h: number } }) {
+  // Scale the thumbnail so the face box fills a small circle.
+  const s = 1 / Math.max(box.w, box.h, 0.01)
+  return (
+    <div className="size-11 rounded-full overflow-hidden bg-bg relative">
+      <img src={thumbUrl(projectId, imageId)} alt="" className="absolute max-w-none" style={{ width: `${s * 100}%`, height: `${s * 100}%`, left: `${-box.x * s * 100 + (100 - box.w * s * 100) / 2}%`, top: `${-box.y * s * 100 + (100 - box.h * s * 100) / 2}%` }} />
+    </div>
+  )
+}
+
+function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect, onSplit, onFocus, onKeep, onRemove, onConfirm, onDismiss, onReset }: {
+  g: DuplicateGroup; projectId: number; disabled: boolean; focusId: number | null; faces: FaceMap; selected: boolean; onSelect: (on: boolean) => void; onSplit: (ids: number[]) => void
+  onFocus: (id: number) => void; onKeep: (id: number) => void; onRemove: (id: number) => void; onConfirm: () => void; onDismiss: () => void; onReset: () => void
 }) {
+  const [splitting, setSplitting] = useState<number[] | null>(null)
   const rep = g.members.find((m) => m.imageId === g.representativeId) ?? g.members[0]
   const totalBytes = g.members.reduce((t, m) => t + m.sizeBytes, 0)
   const keepWord = g.kind === 'similar' ? 'Preview pick' : 'Kept copy'
   return (
     <Card className={cx('p-4', g.dismissed && 'opacity-60')}>
       <div className="flex items-center gap-3 mb-3 flex-wrap">
+        {!g.dismissed && <input type="checkbox" aria-label="Select group for merging" checked={selected} disabled={disabled} onChange={(e) => onSelect(e.target.checked)} />}
         <h3 className="text-[15px] font-semibold">Group {String(g.id).padStart(3, '0')} — {g.members.length} {KIND_LABEL[g.kind].toLowerCase()}</h3>
         <span className={cx('text-[11px] px-2 py-0.5 rounded-full border', g.confidenceLabel === 'high' ? 'bg-success-bg text-success border-success/20' : g.confidenceLabel === 'medium' ? 'bg-warning-bg text-warning border-warning/20' : 'bg-error-bg text-error border-error/20')}
           title="How sure Pixvani is that these photos belong together. This is not a photo-quality score.">
@@ -180,12 +261,14 @@ function GroupCard({ g, projectId, disabled, focusId, onFocus, onKeep, onRemove,
         </span>
         {g.manual && <span className="text-[11px] px-2 py-0.5 rounded-full bg-primary-soft text-primary flex items-center gap-1"><Lock className="size-3" />Reviewed by you</span>}
         {g.dismissed && <span className="text-[11px] px-2 py-0.5 rounded-full bg-bg border border-line">Not duplicates</span>}
+        {g.kind === 'similar' && g.metrics.faceAware && !g.metrics.faceUncertain && <span className="text-[11px] px-2 py-0.5 rounded-full bg-success-bg text-success flex items-center gap-1" title="Every photo shows the same people, matched by face"><ScanFace className="size-3" />Same {g.metrics.people ?? ''} {g.metrics.people === 1 ? 'person' : 'people'}</span>}
+        {g.kind === 'similar' && g.metrics.faceUncertain && <span className="text-[11px] px-2 py-0.5 rounded-full bg-warning-bg text-warning flex items-center gap-1" title="A face was hidden, turned away or could not be matched in some photos"><ScanFace className="size-3" />Face check uncertain</span>}
         <span className="flex-1" />
         <span className="text-[12px] text-muted">{formatBytes(totalBytes)}{g.metrics.timeSpanSec != null && ` · ${Math.round(g.metrics.timeSpanSec)}s apart`}{g.metrics.maxPhashDistance != null && ` · max diff ${g.metrics.maxPhashDistance}/64`}</span>
       </div>
       <div className="flex gap-4">
-        <button onClick={() => onFocus(rep.imageId)} className={cx('relative w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
-          {rep.hasThumb ? <img src={thumbUrl(projectId, rep.imageId)} alt={rep.filename} className="size-full object-cover" /> : <ImageIcon className="size-8 text-muted m-auto" />}
+        <button onClick={() => onFocus(rep.imageId)} className={cx('relative w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2 flex items-center justify-center', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
+          <FaceFrame projectId={projectId} m={rep} faces={faces[rep.imageId] ?? []} className={rep.width && rep.height && rep.width < rep.height ? 'h-full' : 'w-full'} />
           <span className="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full bg-black/60 text-white flex items-center gap-1"><Crown className="size-3" />{keepWord}</span>
           <span className="absolute bottom-0 inset-x-0 px-2 py-1 text-[11px] text-white bg-black/50 truncate text-left">{rep.filename}</span>
         </button>
@@ -197,7 +280,9 @@ function GroupCard({ g, projectId, disabled, focusId, onFocus, onKeep, onRemove,
                   {m.hasThumb ? <img loading="lazy" src={thumbUrl(projectId, m.imageId)} alt={m.filename} className="size-full object-cover" /> : <ImageIcon className="size-5 text-muted m-auto" />}
                 </button>
                 {m.exactOf && <span className="absolute top-1 left-1 text-[9px] px-1.5 rounded bg-black/60 text-white">COPY</span>}
-                {!disabled && !g.dismissed && (
+                {m.faceCount != null && m.faceCount > 0 && <span className="absolute top-1 right-1 text-[9px] px-1.5 rounded bg-black/60 text-white flex items-center gap-0.5" title={`${m.faceCount} face(s) detected`}><ScanFace className="size-2.5" />{m.faceCount}</span>}
+                {splitting && <input type="checkbox" aria-label="Move to new group" className="absolute bottom-1 left-1 size-4" checked={splitting.includes(m.imageId)} onChange={(e) => setSplitting((s) => (e.target.checked ? [...(s ?? []), m.imageId] : (s ?? []).filter((x) => x !== m.imageId)))} />}
+                {!disabled && !g.dismissed && !splitting && (
                   <div className="absolute inset-x-0 bottom-0 flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                     <button onClick={() => onKeep(m.imageId)} className="flex-1 h-6 text-[10px] bg-primary text-white" title={g.kind === 'similar' ? 'Use this as the preview pick' : 'Keep this copy instead'}>Keep</button>
                     <button onClick={() => onRemove(m.imageId)} className="flex-1 h-6 text-[10px] bg-black/70 text-white" title="This photo is different — remove it from the group">Not same</button>
@@ -209,6 +294,12 @@ function GroupCard({ g, projectId, disabled, focusId, onFocus, onKeep, onRemove,
           <div className="flex flex-wrap gap-2 mt-3">
             {!g.dismissed && !g.manual && <Button size="sm" disabled={disabled} icon={<Check className="size-4" />} onClick={onConfirm}>Looks right</Button>}
             {!g.dismissed && <Button size="sm" variant="secondary" disabled={disabled} icon={<Ban className="size-4" />} onClick={onDismiss}>Not duplicates</Button>}
+            {!g.dismissed && g.members.length > 2 && !splitting && <Button size="sm" variant="secondary" disabled={disabled} icon={<Scissors className="size-4" />} onClick={() => setSplitting([])}>Split…</Button>}
+            {splitting && <>
+              <Button size="sm" disabled={disabled || splitting.length === 0 || splitting.length >= g.members.length} onClick={() => { const ids = splitting; setSplitting(null); onSplit(ids) }}>Move {splitting.length} to a new group</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSplitting(null)}>Cancel</Button>
+              <span className="text-[12px] text-muted self-center">Tick the photos that belong to a different moment.</span>
+            </>}
             {g.manual && <Button size="sm" variant="ghost" disabled={disabled} icon={<RotateCcw className="size-4" />} onClick={onReset}>Reset my edits</Button>}
           </div>
         </div>
@@ -217,13 +308,13 @@ function GroupCard({ g, projectId, disabled, focusId, onFocus, onKeep, onRemove,
   )
 }
 
-function PhotoDetails({ group, imageId, projectId }: { group: DuplicateGroup; imageId: number; projectId: number }) {
+function PhotoDetails({ group, imageId, projectId, faces }: { group: DuplicateGroup; imageId: number; projectId: number; faces: FaceBox[] }) {
   const m = group.members.find((x) => x.imageId === imageId)
   if (!m) return null
   const isRep = group.representativeId === imageId
   return (
     <div className="text-[13px]">
-      <div className="aspect-[4/3] rounded-thumb overflow-hidden bg-bg mb-3">{m.hasThumb ? <img src={thumbUrl(projectId, m.imageId)} alt="" className="size-full object-contain" /> : <X className="m-auto" />}</div>
+      <div className="aspect-[4/3] rounded-thumb overflow-hidden bg-bg mb-3 flex items-center justify-center">{m.hasThumb ? <FaceFrame projectId={projectId} m={m} faces={faces} className={m.width && m.height && m.width < m.height ? 'h-full' : 'w-full'} /> : <X className="m-auto" />}</div>
       <div className="font-semibold break-all" data-selectable>{m.filename}</div>
       <div className="text-muted break-all text-[12px] mb-3" data-selectable>{m.relPath}</div>
       <dl className="grid grid-cols-[110px_1fr] gap-y-1.5">
@@ -233,6 +324,7 @@ function PhotoDetails({ group, imageId, projectId }: { group: DuplicateGroup; im
         <dt className="text-fg-2">Group</dt><dd>{KIND_LABEL[group.kind]}</dd>
         <dt className="text-fg-2">Role</dt><dd>{isRep ? (group.kind === 'similar' ? 'Preview pick' : 'Kept copy') : m.exactOf ? 'Exact copy of another member' : 'Alternative'}</dd>
         <dt className="text-fg-2">Visual difference</dt><dd>{m.phashDistance != null ? `${m.phashDistance}/64 from the ${group.kind === 'similar' ? 'preview pick' : 'kept copy'}` : '—'}</dd>
+        <dt className="text-fg-2">Faces</dt><dd>{m.faceCount == null ? <span className="text-muted">Not analysed</span> : `${m.faceCount} detected${faces.some((f) => f.clusterId) ? ` · ${new Set(faces.filter((f) => f.clusterId).map((f) => f.clusterId)).size} recurring` : ''}`}</dd>
         <dt className="text-fg-2">Quality score</dt><dd className="text-muted">Measured in Phase 5</dd>
       </dl>
     </div>

@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+import { findDuplicateGroups, type DupItem } from '../apps/desktop/electron/analysis/duplicates'
+import { assign, clusterPeople, compareFaces, type FaceVec } from '../apps/desktop/electron/analysis/faces'
+
+/*
+ * Face embeddings here are synthetic but calibrated to the SFace measurements in AI_MODELS.md:
+ * two shots of the same person have cosine ≈ 0.55 (measured mean 0.54), different people ≈ 0.0 ± 0.09
+ * (measured mean 0.07). No real faces or photos are stored in the repository.
+ */
+const rnd = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+const gauss = (r: () => number) => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r())
+const norm = (v: Float32Array) => { let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n); return v.map((x) => x / n) }
+const randUnit = (r: () => number, d: number) => norm(Float32Array.from({ length: d }, () => gauss(r)))
+function shot(base: Float32Array, r: () => number, k = 0.91): Float32Array {
+  const n = randUnit(r, base.length)
+  return norm(base.map((x, i) => x + k * n[i]))
+}
+
+let seed = 1
+const r = rnd(42)
+const person = () => randUnit(rnd(seed++ * 7919), 128)
+const scene = () => randUnit(rnd(seed++ * 104729), 384)
+function face(p: Float32Array, slot: number, extra: Partial<FaceVec> = {}): FaceVec {
+  return { emb: shot(p, r), x: 0.1 + slot * 0.15, y: 0.3, w: 0.06, h: 0.09, sizePx: 90, score: 0.92, yaw: 0, ...extra }
+}
+const sceneShot = (s: Float32Array) => shot(s, r, 0.25) // ≈0.94 between frames of one scene (measured near-dup 5th pct 0.89)
+
+let id = 1
+const randHash = (s: number) => { const g = rnd(s); let v = 0n; for (let i = 0; i < 4; i++) v = (v << 16n) | BigInt(Math.floor(g() * 65536)); return v }
+const flip = (h: bigint, bits: number[]) => bits.reduce((x, b) => x ^ (1n << BigInt(b)), h)
+function photo(phash: bigint, t: number, faces: FaceVec[] | null, emb: Float32Array | null): DupItem {
+  const i = id++
+  return { id: i, sha256: null, phash, dhash: phash, sig: new Uint8Array(256).fill(40 + (i % 20) * 8), captureMs: t, orderKey: `IMG_${String(i).padStart(5, '0')}.JPG`, pixels: 24e6, sizeBytes: 8e6, faces, embedding: emb }
+}
+const groupsOf = (gs: ReturnType<typeof findDuplicateGroups>, items: DupItem[][]) =>
+  gs.filter((g) => g.kind === 'similar').map((g) => items.map((set) => g.members.filter((m) => set.some((x) => x.id === m.id)).length))
+
+const t0 = Date.UTC(2025, 0, 24, 18)
+const ceremonyScene = scene()
+const receptionScene = scene()
+
+describe('face-set matching', () => {
+  it('Hungarian assignment finds the best one-to-one pairing', () => {
+    const pairs = assign([[0.9, 0.8], [0.85, 0.1]], 0.3)
+    expect(pairs.sort((a, b) => a[0] - b[0]).map((p) => [p[0], p[1]])).toEqual([[0, 1], [1, 0]])
+  })
+
+  it('same people re-shot → same; one extra clear face → different; one occluded face → still same', () => {
+    const P = [person(), person(), person()]
+    const a = P.map((p, i) => face(p, i))
+    expect(compareFaces(a, P.map((p, i) => face(p, i))).verdict).toBe('same')
+    expect(compareFaces(a, [...P.map((p, i) => face(p, i)), face(person(), 3)]).verdict).toBe('different')
+    expect(compareFaces(a, [...P.map((p, i) => face(p, i)), face(person(), 3, { score: 0.62 })]).verdict).toBe('same')
+    expect(compareFaces(a, [face(P[0], 0), face(P[1], 1)]).verdict).toBe('different') // someone left, clearly
+    // Same spot, a different person standing there: never matched by position alone
+    expect(compareFaces(a, [face(P[0], 0), face(P[1], 1), face(person(), 2)]).verdict).toBe('different')
+    // Same spot, the same person turned away (low similarity, strong yaw): matched by position
+    const turned = { ...face(P[2], 2, { yaw: 0.8 }), emb: norm(P[2].map((x, i) => x + 2.2 * randUnit(rnd(5), 128)[i])) }
+    expect(compareFaces(a, [face(P[0], 0), face(P[1], 1), turned]).verdict).toBe('same')
+  })
+
+  it('tiny background faces do not decide grouping', () => {
+    const P = [person(), person()]
+    const bg = face(person(), 5, { sizePx: 14, w: 0.01, h: 0.015 })
+    expect(compareFaces(P.map((p, i) => face(p, i)), [...P.map((p, i) => face(p, i)), bg]).verdict).toBe('same')
+  })
+
+  it('clusters people anonymously without merging different people', () => {
+    const P = [person(), person(), person(), person()]
+    const fs = P.flatMap((p) => Array.from({ length: 6 }, () => ({ emb: shot(p, r), sizePx: 80 })))
+    const c = clusterPeople(fs)
+    for (let k = 0; k < 4; k++) expect(new Set(c.slice(k * 6, k * 6 + 6)).size).toBe(1)
+    expect(new Set(c).size).toBe(4)
+  })
+})
+
+describe('Phase 4 grouping', () => {
+  it('TC3: different families against the same backdrop with the same couple stay separate', () => {
+    const bride = person(), groom = person()
+    const famA = [person(), person(), person()], famB = [person(), person(), person()]
+    const backdrop = randHash(500), sc = scene()
+    const mk = (fam: Float32Array[], start: number, n: number) => Array.from({ length: n }, (_, i) =>
+      photo(flip(backdrop, [i % 5, 30 + (i % 3)]), start + i * 3000, [face(bride, 0), face(groom, 1), ...fam.map((p, j) => face(p, j + 2))], sceneShot(sc)))
+    const A = mk(famA, t0, 6), B = mk(famB, t0 + 60_000, 6)
+    const g = findDuplicateGroups([...A, ...B])
+    expect(groupsOf(g, [A, B]).sort()).toEqual([[0, 6], [6, 0]])
+    // Without face data (Phase 3 behaviour) the two families would be merged by hashes alone:
+    const strip = (x: DupItem) => ({ ...x, faces: undefined, embedding: undefined })
+    expect(groupsOf(findDuplicateGroups([...A, ...B].map(strip)), [A, B])).toEqual([[6, 6]])
+  })
+
+  it('TC4: a person joining the frame starts a new group', () => {
+    const P = [person(), person(), person()], newcomer = person()
+    const h = randHash(600), sc = scene()
+    const before = Array.from({ length: 5 }, (_, i) => photo(flip(h, [i]), t0 + i * 2000, P.map((p, j) => face(p, j)), sceneShot(sc)))
+    const after = Array.from({ length: 5 }, (_, i) => photo(flip(h, [i + 10]), t0 + 20_000 + i * 2000, [...P.map((p, j) => face(p, j)), face(newcomer, 3)], sceneShot(sc)))
+    expect(groupsOf(findDuplicateGroups([...before, ...after]), [before, after]).sort()).toEqual([[0, 5], [5, 0]])
+  })
+
+  it('TC6: the same people at a different moment (different scene) stay separate', () => {
+    const P = [person(), person()]
+    const h = randHash(700)
+    const ceremony = Array.from({ length: 4 }, (_, i) => photo(flip(h, [i]), t0 + i * 2000, P.map((p, j) => face(p, j)), sceneShot(ceremonyScene)))
+    const reception = Array.from({ length: 4 }, (_, i) => photo(flip(h, [i + 20]), t0 + 4 * 60_000 + i * 2000, P.map((p, j) => face(p, j)), sceneShot(receptionScene)))
+    expect(groupsOf(findDuplicateGroups([...ceremony, ...reception]), [ceremony, reception]).sort()).toEqual([[0, 4], [4, 0]])
+  })
+
+  it('keeps a drifting burst of the same people together (fixes the Phase 3 split)', () => {
+    const P = [person(), person()], sc = scene()
+    let h = randHash(800)
+    const burst: DupItem[] = []
+    for (let i = 0; i < 8; i++) { burst.push(photo(h, t0 + i * 1500, P.map((p, j) => face(p, j)), sceneShot(sc))); h = flip(h, [i * 3 % 64, (i * 3 + 1) % 64]) }
+    const g = findDuplicateGroups(burst).filter((x) => x.kind === 'similar')
+    expect(g).toHaveLength(1)
+    expect(g[0].members).toHaveLength(8)
+    expect(g[0].metrics.faceAware).toBe(true)
+    expect(g[0].label).toBe('high')
+    // Phase 3 (hashes only) splits it:
+    expect(findDuplicateGroups(burst.map((x) => ({ ...x, faces: undefined, embedding: undefined }))).some((x) => x.members.length === 8)).toBe(false)
+  })
+
+  it('does not chain everything containing the bride and groom', () => {
+    const bride = person(), groom = person(), h = randHash(900), sc = scene()
+    const sets = Array.from({ length: 4 }, (_, k) => {
+      const guests = [person(), person()]
+      return Array.from({ length: 3 }, (_, i) => photo(flip(h, [k * 4 + i]), t0 + k * 30_000 + i * 2000, [face(bride, 0), face(groom, 1), ...guests.map((p, j) => face(p, j + 2))], sceneShot(sc)))
+    })
+    const g = findDuplicateGroups(sets.flat()).filter((x) => x.kind === 'similar')
+    expect(g).toHaveLength(4)
+    expect(g.every((x) => x.members.length === 3)).toBe(true)
+  })
+
+  it('photos without faces still group by hashes and scene (landscapes, details)', () => {
+    const h = randHash(1000), sc = scene()
+    const a = photo(h, t0, [], sceneShot(sc)), b = photo(flip(h, [1, 2]), t0 + 2000, [], sceneShot(sc))
+    expect(findDuplicateGroups([a, b]).filter((x) => x.kind === 'similar')).toHaveLength(1)
+  })
+})

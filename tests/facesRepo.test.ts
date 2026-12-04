@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { openDatabase, type Db } from '../database/connection'
+import { createProject } from '../database/repositories/projects'
+import { upsertDiscovered } from '../database/repositories/images'
+import { getGroup, listGroups, loadDupItems, mergeGroups, replaceAutoGroups, splitGroup } from '../database/repositories/groups'
+import { clearFacialData, faceStats, facesForImages, listPeople, rebuildPersonClusters, saveFaceResults, setPersonLabel } from '../database/repositories/faces'
+import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
+
+const vec = (d: number, hot: number, noise = 0) => {
+  const v = new Float32Array(d).map((_, i) => (i === hot ? 1 : 0) + (noise ? Math.sin(i * 7.3 + noise) * 0.03 : 0))
+  const n = Math.hypot(...v)
+  return Buffer.from(v.map((x) => x / n).buffer).toString('base64')
+}
+
+function setup(n: number): { db: Db; pid: number; ids: number[] } {
+  const db = openDatabase(':memory:')
+  const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+  upsertDiscovered(db, p.id, 1, Array.from({ length: n }, (_, i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/IMG_${i}.JPG`, relPath: `IMG_${i}.JPG`, sizeBytes: 1000 + i, mtimeMs: 0 })))
+  db.prepare("UPDATE images SET meta_status = 'done', hash_status = 'done', phash = '0123456789abcdef', dhash = '0123456789abcdef' WHERE project_id = ?").run(p.id)
+  const ids = (db.prepare('SELECT id FROM images WHERE project_id = ? ORDER BY id').all(p.id) as { id: number }[]).map((r) => r.id)
+  return { db, pid: p.id, ids }
+}
+
+const face = (person: number, slot: number, noise: number) => ({ bbox: [0.1 + slot * 0.2, 0.3, 0.08, 0.1], landmarks: new Array(10).fill(0.5), score: 0.9, size_px: 80, roll: 0, yaw: 0, embedding: vec(128, person, noise) })
+
+describe('faces repository (migration 004)', () => {
+  it('stores faces and embeddings, clusters people anonymously, keeps labels, and clears everything', () => {
+    const { db, pid, ids } = setup(4)
+    saveFaceResults(db, pid, ids.map((id, k) => ({ id, ok: true, faces: [face(3, 0, k + 1), face(9, 1, k + 1)], image_embedding: vec(384, 5) })))
+    expect(faceStats(db, pid)).toMatchObject({ analysed: 4, faces: 8 })
+    expect(rebuildPersonClusters(db, pid)).toBe(2)
+    const people = listPeople(db, pid)
+    expect(people.map((p) => p.photoCount)).toEqual([4, 4])
+    setPersonLabel(db, people[0].id, 'bride')
+    rebuildPersonClusters(db, pid)
+    expect(listPeople(db, pid).filter((p) => p.label === 'bride')).toHaveLength(1) // label survives re-clustering
+    const boxes = facesForImages(db, [ids[0]])[ids[0]]
+    expect(boxes).toHaveLength(2)
+    expect(boxes[0]).toMatchObject({ x: 0.1, y: 0.3 })
+    const items = loadDupItems(db, pid)
+    expect(items[0].faces).toHaveLength(2)
+    expect(items[0].embedding!.length).toBe(384)
+
+    expect(clearFacialData(db, pid)).toBe(8)
+    expect(faceStats(db, pid)).toMatchObject({ analysed: 0, faces: 0, people: 0, pending: 4 })
+    expect(loadDupItems(db, pid)[0].faces).toBeNull()
+  })
+
+  it('a failed analysis is recorded as failed, and the photo still groups by hashes', () => {
+    const { db, pid, ids } = setup(1)
+    saveFaceResults(db, pid, [{ id: ids[0], ok: false, error: 'boom' }])
+    expect(faceStats(db, pid).failed).toBe(1)
+    expect(loadDupItems(db, pid)[0].faces).toBeNull()
+  })
+
+  it('merges and splits groups as locked user edits', () => {
+    const { db, pid, ids } = setup(6)
+    const mk = (m: number[]) => ({ kind: 'similar' as const, representativeId: m[0], members: m.map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.5, label: 'medium' as const, needsReview: true, metrics: { maxPhashDistance: 0, timeSpanSec: null, size: m.length } })
+    replaceAutoGroups(db, pid, [mk(ids.slice(0, 3)), mk(ids.slice(3, 6))])
+    const [g1, g2] = listGroups(db, pid, { offset: 0, limit: 10 })
+    const merged = getGroup(db, mergeGroups(db, [g1.id, g2.id]))!
+    expect(merged.members).toHaveLength(6)
+    expect(merged.manual).toBe(true)
+    const nid = splitGroup(db, merged.id, [ids[4], ids[5]])
+    expect(getGroup(db, nid)!.members.map((m) => m.imageId).sort()).toEqual([ids[4], ids[5]])
+    expect(getGroup(db, merged.id)!.members).toHaveLength(4)
+    expect(() => splitGroup(db, merged.id, getGroup(db, merged.id)!.members.map((m) => m.imageId))).toThrow()
+    // Locked groups are kept when automatic grouping is replaced
+    replaceAutoGroups(db, pid, [])
+    expect(listGroups(db, pid, { offset: 0, limit: 10 })).toHaveLength(2)
+  })
+})

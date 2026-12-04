@@ -9,9 +9,13 @@
  *    (every member must be close to every other member) so loosely similar sequences cannot chain
  *    distinct setups together. Capture time is supporting evidence only.
  *
- * Perceptual hashes cannot tell *who* is in a photo; similar groups are preliminary until face-aware
- * grouping (Phase 4) refines them, and low-confidence groups are flagged for review.
+ * 4. Face- and scene-aware evidence (Phase 4, when a photo has been analysed): a pair is never linked
+ *    when the people differ (face-set match, see faces.ts) or the scene embeddings say different
+ *    moments. When the same people are present and the scene matches strongly, a larger pHash
+ *    distance is accepted, so a drifting burst is not split. The same checks apply inside the
+ *    complete-linkage step, so groups cannot chain across families or moments.
  */
+import { compareFaces, cosine, SCENE_MIN, SCENE_STRONG, type FaceEvidence, type FaceVec } from './faces'
 
 export interface DupItem {
   id: number
@@ -23,6 +27,10 @@ export interface DupItem {
   orderKey: string
   pixels: number
   sizeBytes: number
+  /** Phase 4: detected faces, or null/undefined when the photo has not been face-analysed. */
+  faces?: FaceVec[] | null
+  /** Phase 4: DINOv2 scene embedding (L2-normalised), or null when not analysed. */
+  embedding?: Float32Array | null
 }
 
 export type Sensitivity = 'conservative' | 'balanced' | 'aggressive'
@@ -36,7 +44,29 @@ export interface DupGroup {
   confidence: number
   label: 'high' | 'medium' | 'low'
   needsReview: boolean
-  metrics: { maxPhashDistance: number; timeSpanSec: number | null; size: number }
+  metrics: { maxPhashDistance: number; timeSpanSec: number | null; size: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean }
+}
+
+/** Extra pHash distance accepted when the same people are in a strongly matching scene. */
+const FACE_SCENE_RELAX = 6
+
+interface PairEvidence { faces: FaceEvidence; scene: number | null; relax: number; blocked: boolean }
+const evCache = new WeakMap<DupItem, Map<number, PairEvidence>>()
+/** Face/scene evidence for a pair (cached). `blocked` = must never share a group. */
+export function pairEvidence(a: DupItem, b: DupItem): PairEvidence {
+  const [x, y] = a.id < b.id ? [a, b] : [b, a]
+  let m = evCache.get(x)
+  if (!m) { m = new Map(); evCache.set(x, m) }
+  const hit = m.get(y.id)
+  if (hit) return hit
+  const faces = compareFaces(x.faces, y.faces)
+  const scene = x.embedding && y.embedding ? cosine(x.embedding, y.embedding) : null
+  const farApart = x.captureMs != null && y.captureMs != null && Math.abs(x.captureMs - y.captureMs) > 30 * 60_000
+  const blocked = faces.verdict === 'different' || (scene != null && scene < SCENE_MIN) || (farApart && scene != null && scene < SCENE_STRONG)
+  const relax = !blocked && faces.verdict === 'same' && scene != null && scene >= SCENE_STRONG ? FACE_SCENE_RELAX : 0
+  const ev = { faces, scene, relax, blocked }
+  m.set(y.id, ev)
+  return ev
 }
 
 function popcount32(x: number): number {
@@ -170,6 +200,10 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
     const d = pd(a, b)
     let limit = T
     if (a.captureMs != null && b.captureMs != null && Math.abs(a.captureMs - b.captureMs) > 30 * 60_000) limit = T - 4 // far apart in time: demand more visual evidence
+    if (d > limit + FACE_SCENE_RELAX) return
+    const ev = pairEvidence(a, b)
+    if (ev.blocked) return
+    limit += ev.relax
     if (d > limit || dd(a, b) > limit + 4) return
     ;(edges.get(a.id) ?? edges.set(a.id, new Set()).get(a.id)!).add(b.id)
     ;(edges.get(b.id) ?? edges.set(b.id, new Set()).get(b.id)!).add(a.id)
@@ -202,7 +236,7 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
     // complete-linkage split (anti-chaining)
     const local: DupItem[][] = []
     for (const it of comp.sort(order)) {
-      const home = local.find((c) => c.some((m) => edges.get(m.id)?.has(it.id)) && c.every((m) => pd(m, it) <= tComplete))
+      const home = local.find((c) => c.some((m) => edges.get(m.id)?.has(it.id)) && c.every((m) => { const ev = pairEvidence(m, it); return !ev.blocked && pd(m, it) <= tComplete + ev.relax }))
       if (home) home.push(it)
       else local.push([it])
     }
@@ -220,7 +254,18 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
       const s = c.reduce((t, y) => t + pd(x, y), 0)
       return s < best.s ? { x, s } : best
     }, { x: c[0], s: Infinity }).x
+    let minScene: number | null = null
+    let faceAware = true, faceUncertain = false
+    for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) {
+      const ev = pairEvidence(c[i], c[j])
+      if (ev.scene != null) minScene = minScene == null ? ev.scene : Math.min(minScene, ev.scene)
+      if (ev.faces.verdict !== 'same') faceAware = false
+      if (ev.faces.unmatched > 0 || (ev.faces.verdict === 'unknown' && (c[i].faces?.length || c[j].faces?.length))) faceUncertain = true
+    }
+    const analysed = c.every((x) => x.faces != null)
     let conf = 1 - maxPd / (tComplete + 1)
+    if (analysed && faceAware && minScene != null && minScene >= SCENE_STRONG) conf = Math.max(conf, 0.75) // same people, same scene
+    if (faceUncertain) conf -= 0.2
     if (span != null && span > 15 * 60) conf -= 0.25
     if (span == null) conf -= 0.1
     if (c.length > 40) conf -= 0.2
@@ -232,7 +277,7 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
       members.push({ id: x.id, phashDistance: pd(x, rep), exactOf: null })
       for (const cp of copiesOf.get(x.id) ?? []) members.push({ id: cp.id, phashDistance: hamming(byId.get(cp.id)!.phash, rep.phash), exactOf: cp.exactOf })
     }
-    groups.push({ kind: 'similar', representativeId: rep.id, members, confidence: conf, label, needsReview: label !== 'high', metrics: { maxPhashDistance: maxPd, timeSpanSec: span, size: members.length } })
+    groups.push({ kind: 'similar', representativeId: rep.id, members, confidence: conf, label, needsReview: label !== 'high', metrics: { maxPhashDistance: maxPd, timeSpanSec: span, size: members.length, faceAware: analysed && faceAware, people: analysed ? Math.max(...c.map((x) => x.faces!.length)) : undefined, minSceneSim: minScene, faceUncertain } })
   }
 
   // Exact / identical groups whose representative did not join a similar group

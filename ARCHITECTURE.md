@@ -23,6 +23,7 @@ scripts/                 engine setup, UI capture
 
 ## Planned grouping strategy (Phases 3–4)
 Candidate retrieval (time window + pHash/dHash + embedding ANN) → pairwise evidence (embedding similarity, face-set match via face embeddings with Hungarian assignment, person count, layout, background) → conservative agglomerative clustering with complete-linkage-style consistency checks to prevent chaining → per-cluster confidence. Person-set changes (someone joins) split clusters; occluded faces tolerated via partial matching.
+Implemented (Phase 4): candidates come from time/order neighbours and pHash bands; pair evidence = face-set match (`analysis/faces.ts`) + DINOv2 scene cosine + pHash/dHash + time; blocked pairs never share a group; same people + strong scene relaxes pHash. Faces/embeddings live in `faces` and `images.image_embedding` (migration 004); models are listed in `engine/models.json`.
 
 ## Planned quality scoring (Phase 5)
 Per-face: eye openness (landmark EAR), sharpness (Laplacian variance on face crop), blur, visibility/occlusion, pose. Group aggregate uses mean + lowest reliable face + counts of closed-eye/blurred faces, so one sharp face cannot mask bad ones. Missing measurements are excluded (not zeroed) and coverage/confidence is reported separately. Context profiles (posed group, couple, portrait, candid, ritual, décor).

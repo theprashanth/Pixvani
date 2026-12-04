@@ -23,6 +23,7 @@ export function upsertDiscovered(db: Db, projectId: number, run: number, files: 
     ON CONFLICT(project_id, abs_path) DO UPDATE SET
       seen_run = excluded.seen_run,
       hash_status = CASE WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms THEN 'pending' ELSE images.hash_status END,
+      face_status = CASE WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms THEN 'pending' ELSE images.face_status END,
       sha256 = CASE WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms THEN NULL ELSE images.sha256 END,
       meta_status = CASE
         WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms OR images.meta_status = 'missing' THEN 'pending'

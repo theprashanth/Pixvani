@@ -1,7 +1,8 @@
 import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
-  EngineStatus, FolderScanSummary, Project, Result, StorageVolume
+  EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
+  FaceBox, FaceSummary, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel
 } from '../types'
 
 /**
@@ -45,6 +46,11 @@ export interface PixvaniApi {
     status(): Promise<Result<EngineStatus>>
     restart(): Promise<Result<EngineStatus>>
     onStatus(cb: (status: EngineStatus) => void): () => void
+    /** Models the pipeline needs, with verified install state. */
+    models(): Promise<Result<ModelInfo[]>>
+    /** Downloads missing models (internet needed once), verifies SHA-256, then restarts the engine. */
+    installModels(): Promise<Result<ModelInfo[]>>
+    onInstallProgress(cb: (p: ModelInstallProgress) => void): () => void
   }
   processing: {
     /** Starts a scan, or resumes a paused/interrupted one. */
@@ -72,6 +78,18 @@ export interface PixvaniApi {
     reset(groupId: number): Promise<Result<true>>
     /** Re-runs grouping with current sensitivity; user-edited groups are preserved. */
     regroup(projectId: number): Promise<Result<DuplicateSummary>>
+    /** Merges groups into the first one (locked as a user edit). */
+    merge(groupIds: number[]): Promise<Result<DuplicateGroup>>
+    /** Moves the given photos into a new group of their own (both groups locked). */
+    split(groupId: number, imageIds: number[]): Promise<Result<DuplicateGroup>>
+  }
+  faces: {
+    summary(projectId: number): Promise<Result<FaceSummary>>
+    forImages(imageIds: number[]): Promise<Result<Record<number, FaceBox[]>>>
+    people(projectId: number): Promise<Result<PersonCluster[]>>
+    setLabel(clusterId: number, label: PersonLabel | null): Promise<Result<true>>
+    /** Deletes face boxes, embeddings and person clusters. All projects when projectId is omitted. */
+    clear(projectId?: number): Promise<Result<{ deleted: number }>>
   }
   cache: {
     info(): Promise<Result<CacheInfo>>
@@ -125,6 +143,16 @@ export const IPC = {
   groupsRemoveMember: 'groups:removeMember',
   groupsReset: 'groups:reset',
   groupsRegroup: 'groups:regroup',
+  groupsMerge: 'groups:merge',
+  groupsSplit: 'groups:split',
+  facesSummary: 'faces:summary',
+  facesForImages: 'faces:forImages',
+  facesPeople: 'faces:people',
+  facesSetLabel: 'faces:setLabel',
+  facesClear: 'faces:clear',
+  engineModels: 'engine:models',
+  engineInstallModels: 'engine:installModels',
+  engineInstallProgress: 'engine:installProgress',
   cacheInfo: 'cache:info',
   cacheClearThumbs: 'cache:clearThumbs',
   notificationsList: 'notifications:list',

@@ -108,7 +108,7 @@ export interface EngineStatus {
   engineVersion: string | null
   pythonVersion: string | null
   capabilities: Record<string, boolean>
-  /** Models required by the current build's pipeline; empty until model-backed stages are implemented. */
+  /** Models required by the current build's pipeline (Phase 4: face detection, face and image embeddings). */
   requiredModels: { id: string; installed: boolean }[]
   lastCheckedAt: string
 }
@@ -147,7 +147,7 @@ export interface AppInfo {
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
-export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'grouping' | 'done'
+export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'grouping' | 'done'
 
 export interface ProcessingProgress {
   projectId: number
@@ -217,8 +217,8 @@ export interface DuplicateGroup {
   needsReview: boolean
   manual: boolean
   dismissed: boolean
-  metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number }
-  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null }[]
+  metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean }
+  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null }[]
 }
 
 export interface DuplicateSummary {
@@ -230,3 +230,16 @@ export interface DuplicateSummary {
   fingerprinted: number
   fingerprintPending: number
 }
+
+export type PersonLabel = 'bride' | 'groom' | 'family' | 'friend' | 'relative'
+
+/** A detected face. Coordinates are normalised (0–1) in the orientation-corrected photo. */
+export interface FaceBox { id: number; x: number; y: number; w: number; h: number; confidence: number; sizePx: number; clusterId: number | null; label: PersonLabel | null }
+
+export interface PersonCluster { id: number; label: PersonLabel | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }
+
+export interface FaceSummary { analysed: number; pending: number; failed: number; faces: number; people: number }
+
+export interface ModelInfo { id: string; name: string; version: string; license: string; size: number; installed: boolean }
+
+export interface ModelInstallProgress { modelId: string; received: number; total: number; done: boolean; error: string | null }

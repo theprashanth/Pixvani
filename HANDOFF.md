@@ -7,7 +7,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
   1. Foundation: Electron app, dashboard, wizard, SQLite, secure IPC, Python engine worker.
   2. Storage: discovery, EXIF, thumbnails, checkpointed and pausable scan jobs, crash and disconnect recovery.
   3. Duplicates: SHA-256 + pHash/dHash/pixel signature, exact / visually-identical / similar-shot grouping with anti-chaining, locked manual decisions, Selections review screen.
-- **Next: Phase 4, face- and person-aware grouping.** Nothing for Phase 4 has been started.
+- **Phase 4 (faces) is complete**; see PROGRESS.md and AI_MODELS.md. **Next: Phase 5, quality analysis.** Test models install via the app installer into `~/.cache/pixvani-test-models` on the first `npm test` (needs the internet once).
 - The authoritative product spec is "Pixvani Master Development Specification v3.0" (summary in [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). Its rules still apply: no fake results, no source modification, everything local, licences checked before using any model.
 
 ## How to run (fresh clone)

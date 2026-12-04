@@ -14,6 +14,7 @@ import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 import type { ProcessingProgress } from '../shared/types'
 import { EngineManager } from '../apps/desktop/electron/services/engine'
 import { ProcessingManager } from '../apps/desktop/electron/services/processing'
+import { ModelManager } from '../apps/desktop/electron/services/models'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const PY = path.join(ROOT, 'engine/.venv/bin/python')
@@ -64,10 +65,14 @@ beforeAll(async () => {
   makePhotos(path.join(src, 'Reception'), 30, 'REC')
   writeFileSync(path.join(src, 'broken.jpg'), 'definitely not a jpeg')
   mkdirSync(dest, { recursive: true })
-  engine = new EngineManager(ROOT)
+  // Real models, installed once into a cache outside the repo through the app's own installer (downloads + SHA-256 check).
+  const modelsDir = process.env.PIXVANI_TEST_MODELS ?? path.join(os.homedir(), '.cache', 'pixvani-test-models')
+  const mdb = openDatabase(':memory:')
+  await new ModelManager(ROOT, modelsDir, mdb).install(() => {})
+  engine = new EngineManager(ROOT, modelsDir)
   const s = await engine.start()
   expect(s.state).toBe('ready')
-}, 120000)
+}, 600000)
 afterAll(async () => { await engine.stop(); rmSync(tmp, { recursive: true, force: true }) })
 
 describe('processing pipeline (real engine)', () => {
@@ -95,9 +100,13 @@ describe('processing pipeline (real engine)', () => {
     const meta = seen.filter((x) => x.stage === 'metadata' && x.total)
     expect(meta.at(-1)!.processed).toBe(meta.at(-1)!.total)
     expect(seen.every((x) => x.stage !== 'discovery' || x.total === null || x.total === 151)).toBe(true)
+    // Phase 4 stage ran with the real models: every readable photo analysed, embeddings stored (no faces in these synthetic images)
+    const fr = db.prepare("SELECT SUM(face_status = 'done') done, SUM(image_embedding IS NOT NULL) emb, COALESCE(SUM(face_count), 0) faces FROM images WHERE project_id = ?").get(p.id) as { done: number; emb: number; faces: number }
+    expect(fr).toEqual({ done: 150, emb: 150, faces: 0 })
+    expect(seen.some((x) => x.stage === 'faces' && x.processed === 150)).toBe(true)
     expect(hashDir(src)).toBe(before)
     expect(readdirSync(src).some((f) => f.includes('thumb') || f.endsWith('.db'))).toBe(false)
-  }, 120000)
+  }, 300000)
 
   it('pauses, recovers after a simulated crash, and resumes to completion', async () => {
     const db = openDatabase(':memory:')

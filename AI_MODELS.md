@@ -68,3 +68,8 @@ For our models CoreML is slower or saves little, and uses more memory. **Use CPU
 - Scene embedding: **DINOv2 ViT-S/14 ONNX** on CPU via onnxruntime (smaller than OpenCLIP, no torch).
 - Rejected: MediaPipe (fails on group photos), InsightFace SCRFD/ArcFace (non-commercial weights; better accuracy, kept as a reference only).
 - New engine dependency: `onnxruntime` (MIT, arm64 wheel for Python 3.13). Total model download ≈ 127 MB (0.23 + 39 + 88).
+
+### Phase 4 implementation notes
+- Registry: `engine/models.json` (pinned URLs, SHA-256, size, licence). The engine counts a model as installed only when its SHA-256 matches. `REQUIRED_MODELS` reads this registry, so the engine reports Ready only with all three models installed.
+- Installation: Settings → AI Engine → Install models. The app downloads into `userData/models`, verifies each file and records it in `model_versions`. `PIXVANI_MODEL_SOURCE=<folder>` installs offline from local copies.
+- In-app run on 126 public-domain photos (M4): faces + embeddings at about 0.56 s per photo (3 threads), 1,868 faces, 149 anonymous clusters. Synthetic bursts made from real crowd photos were grouped with their source photo even though pHash differs by up to 14/64, which hashes alone reject. **Known weakness:** a repeating pattern (balloons, prints) can be detected as faces and form a "person" cluster. Crowd shots with 50+ faces split easily, because one clearly visible unmatched face is enough to separate photos.

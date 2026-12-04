@@ -1,5 +1,10 @@
 # Changelog
 
+## Phase 4 — 2026-12-04
+- Face detection (YuNet, tiled), face embeddings (SFace), scene embeddings (DINOv2), verified model installer.
+- Face- and scene-aware similar-shot grouping (TC3/TC4/TC6), anonymous person clusters with optional labels.
+- Selections: face overlays, merge/split groups, People panel; Clear facial data.
+
 ## 0.3.0 — 2026-12-04
 - Phase 3: SHA-256 / perceptual fingerprints, exact / visually-identical / similar-shot grouping with anti-chaining, locked manual decisions, Selections review workspace, sensitivity setting.
 

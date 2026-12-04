@@ -64,3 +64,23 @@
 - Not packaged/signed yet; runs from source.
 
 **Next:** Phase 2 — file discovery into the DB, EXIF metadata, thumbnail cache, scan jobs with checkpoints and disconnect handling.
+
+## Phase 4 — Face- and person-aware grouping (2026-12-04)
+**Model comparison:** done on 110 public-domain/CC photos (no wedding sample available). Chosen: YuNet with tiling, SFace and DINOv2 ViT-S/14, all on CPU. Full numbers in AI_MODELS.md.
+
+**Implemented**
+- Engine: `analyze_faces` handler (decodes the original read-only, 1600 px; YuNet on the full image plus a 2× tiled pass with NMS; SFace 128-D embeddings; pose; DINOv2 384-D scene embedding). Models load once per thread. `engine/models.json` registry with SHA-256 verification; `REQUIRED_MODELS` filled in.
+- Migration 004: `faces`, `person_clusters` (anonymous, optional labels bride/groom/family/friend/relative), plus `images.face_status/face_count/image_embedding`. A changed file resets `face_status`.
+- Pipeline: new `faces` stage (checkpointed, pausable) between fingerprints and grouping, then person clustering. If models are missing, the stage is skipped with a warning and nothing is guessed.
+- Grouping (`analysis/faces.ts`, `duplicates.ts`): face-set match (Hungarian assignment, cosine ≥ 0.30). Every significant face must reappear; one occluded/turned/edge face is tolerated; position-only matching works only for weak faces. Scene similarity < 0.70 means a different moment. Same people with scene ≥ 0.85 relaxes pHash by 6, which fixes the drifting-burst split. All checks also apply inside complete linkage (anti-chaining). Manual locks unchanged.
+- UI: Settings model install (progress, licences, sizes) and "Clear facial data"; Processing stepper with Faces stage; Selections face boxes, per-photo face counts, People panel with optional labels, "Same N people" / "Face check uncertain" badges, merge groups, split selected photos into a new group, per-project clear.
+
+**Tests executed:** `npm test` 42/42 (incl. TC3, TC4, TC6, drifting burst, bride-and-groom anti-chaining, repository merge/split/clear, and the real-engine pipeline with real models); `npm run test:engine` 18/18; `npm run typecheck` clean. Real app verified with `scripts/capture-ui.mjs`: model install, a full run on 126 public-domain photos, and the Selections/Processing/Settings screens.
+
+**Known limitations**
+- Face tests use synthetic embeddings calibrated to the measured SFace distributions; no real wedding photos have been tested yet (Phase 9 should re-measure).
+- False-positive "faces" on patterns can form person clusters; large crowd shots group conservatively.
+- Person clustering is leader clustering (fast, order-dependent); labels survive re-clustering by majority vote.
+- Grouping still runs on the main thread.
+
+**Next:** Phase 5 — quality analysis (eye openness, sharpness, expression).

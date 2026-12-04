@@ -1,7 +1,7 @@
-import { CircleCheck, CircleX, FolderOpen, RefreshCw } from 'lucide-react'
+import { CircleCheck, CircleX, Download, FolderOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { DEFAULT_QUALITY_WEIGHTS, SELECTION_MODES } from '@shared/constants'
-import type { AppInfo, CacheInfo, ThemePreference } from '@shared/types'
+import type { AppInfo, CacheInfo, ModelInfo, ModelInstallProgress, ThemePreference } from '@shared/types'
 import { Header } from '../components/Header'
 import { Button, Card, ConfirmDialog, Toggle, inputCls } from '../components/ui'
 import { useApp } from '../stores/app'
@@ -33,7 +33,19 @@ export function Settings() {
   const [restarting, setRestarting] = useState(false)
   const [cache, setCache] = useState<CacheInfo | null>(null)
   const [clearing, setClearing] = useState(false)
-  useEffect(() => { call(api().app.info()).then(setInfo).catch(() => {}); call(api().cache.info()).then(setCache).catch(() => {}) }, [])
+  const [models, setModels] = useState<ModelInfo[] | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const [dl, setDl] = useState<Record<string, ModelInstallProgress>>({})
+  const [clearFaces, setClearFaces] = useState(false)
+  useEffect(() => {
+    call(api().app.info()).then(setInfo).catch(() => {}); call(api().cache.info()).then(setCache).catch(() => {})
+    call(api().engine.models()).then(setModels).catch(() => {})
+    return api().engine.onInstallProgress((p) => setDl((d) => ({ ...d, [p.modelId]: p })))
+  }, [])
+  const install = async () => {
+    setInstalling(true); setDl({})
+    try { setModels(await call(api().engine.installModels())) } catch (e) { toast('error', (e as Error).message); call(api().engine.models()).then(setModels).catch(() => {}) } finally { setInstalling(false) }
+  }
   if (!prefs) return null
 
   const pickDefault = async (key: 'defaultSourceFolder' | 'defaultDestinationFolder') => {
@@ -94,7 +106,32 @@ export function Settings() {
               ))}
             </div>
           </Row>
-          <Row label="AI models" hint="Installed with later phases"><span className="text-[13px] text-fg-2">{engine?.requiredModels.length ? engine.requiredModels.map((m) => `${m.id}: ${m.installed ? 'installed' : 'missing'}`).join(', ') : 'No models are required by the stages built so far.'}</span></Row>
+          <Row label="AI models" hint="Face detection, face recognition and scene similarity">
+            <div className="space-y-2" data-testid="models">
+              {(models ?? []).map((m) => {
+                const p = dl[m.id]
+                return (
+                  <div key={m.id} className="flex items-center gap-2 text-[13px]">
+                    {m.installed ? <CircleCheck className="size-4 text-success" /> : <CircleX className="size-4 text-muted" />}
+                    <span className="font-medium">{m.name}</span>
+                    <span className="text-muted">{m.license} · {formatBytes(m.size)}</span>
+                    <span className="flex-1" />
+                    {p && !p.done && <span className="text-fg-2">{Math.round((p.received / p.total) * 100)}%</span>}
+                    {p?.error && <span className="text-error">{p.error}</span>}
+                    {!p && <span className={m.installed ? 'text-success' : 'text-fg-2'}>{m.installed ? 'Installed, verified' : 'Not installed'}</span>}
+                  </div>
+                )
+              })}
+              {models && models.some((m) => !m.installed) && (
+                <div className="flex items-center gap-3 pt-1">
+                  <Button size="sm" loading={installing} icon={<Download className="size-4" />} onClick={() => void install()}>
+                    Install models ({formatBytes(models.filter((m) => !m.installed).reduce((t, m) => t + m.size, 0))})
+                  </Button>
+                  <span className="text-[12px] text-muted">Needs the internet once. Files are checked against pinned SHA-256 hashes; your photos never leave this Mac.</span>
+                </div>
+              )}
+            </div>
+          </Row>
           <Row label="Default quality weights" hint="Starting values, adjustable in Phase 5">
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[13px]">
               {Object.entries(DEFAULT_QUALITY_WEIGHTS).map(([k, v]) => <div key={k} className="flex justify-between"><span className="text-fg-2">{k.replace(/([A-Z])/g, ' $1').toLowerCase()}</span><span className="font-medium">{v}%</span></div>)}
@@ -111,17 +148,26 @@ export function Settings() {
               <Button size="sm" variant="secondary" disabled={!cache?.thumbnailCount} onClick={() => setClearing(true)}>Clear Thumbnails</Button>
             </div>
           </Row>
-          <Row label="AI & face data"><span className="text-[13px] text-fg-2">None stored yet — face analysis arrives in Phase 4.</span></Row>
+          <Row label="AI & face data" hint="Face boxes, face and scene embeddings, anonymous people">
+            <div className="flex items-center gap-3">
+              <span className="flex-1 text-[13px] text-fg-2">Stored only in Pixvani's local database. People are never named automatically.</span>
+              <Button size="sm" variant="secondary" onClick={() => setClearFaces(true)}>Clear facial data</Button>
+            </div>
+          </Row>
         </Section>
 
         <ConfirmDialog open={clearing} onClose={() => setClearing(false)} title="Clear thumbnail cache?" confirmLabel="Clear Thumbnails"
           body={<p className="text-[14px]">Deletes Pixvani's cached thumbnails only. Original photos are not touched. Rescan a project to rebuild its thumbnails.</p>}
           onConfirm={async () => { try { setCache(await call(api().cache.clearThumbnails())) } catch (e) { toast('error', (e as Error).message) } }} />
 
+        <ConfirmDialog open={clearFaces} onClose={() => setClearFaces(false)} title="Clear facial data for all projects?" confirmLabel="Clear facial data" danger
+          body={<p className="text-[14px]">Permanently deletes every detected face, face and scene embedding and person cluster (with your labels) from Pixvani's database. Photos, groups and your review decisions are kept. Run AI processing again to rebuild face-aware grouping.</p>}
+          onConfirm={async () => { try { const r = await call(api().faces.clear()); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`) } catch (e) { toast('error', (e as Error).message) } }} />
+
         <Section title="About">
           <Row label="Pixvani"><span className="text-[13px]">Version {info?.version ?? '—'} — Your Moments. Your Choice.</span></Row>
           <Row label="Runtime"><span className="text-[13px] text-fg-2">Electron {info?.electron} · Node {info?.node} · SQLite {info?.sqlite} · {info?.platform}/{info?.arch}</span></Row>
-          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow, rawpy/LibRaw (LGPL/CDDL), pillow-heif/libheif (LGPL). See docs/AI_MODELS.md for model licences.</span></Row>
+          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow, rawpy/LibRaw (LGPL/CDDL), pillow-heif/libheif (LGPL), ONNX Runtime (MIT). Models: YuNet (MIT), SFace (Apache-2.0), DINOv2 (Apache-2.0). See AI_MODELS.md.</span></Row>
         </Section>
       </div>
     </div>

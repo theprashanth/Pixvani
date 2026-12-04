@@ -15,9 +15,11 @@ def _try_import(name: str) -> tuple[bool, str | None]:
         return False, None
 
 
-# Models required by the pipeline stages implemented in this build.
-# Phase 1 has no model-backed stages; model entries are added with Phase 3/4 (see AI_MODELS.md).
-REQUIRED_MODELS: list[dict[str, Any]] = []
+# Models required by the pipeline stages implemented in this build (Phase 4: faces + image embeddings).
+# Defined in engine/models.json; see AI_MODELS.md for the comparison and licences.
+from pixvani_engine import models as _models  # noqa: E402
+
+REQUIRED_MODELS: list[dict[str, Any]] = _models.registry()
 
 
 def detect() -> dict[str, Any]:
@@ -46,5 +48,5 @@ def detect() -> dict[str, Any]:
             "onnx_runtime": ort_ok,
             "coreml_provider": "CoreMLExecutionProvider" in providers,
         },
-        "required_models": [{"id": m["id"], "installed": False} for m in REQUIRED_MODELS],
+        "required_models": _models.status(),
     }

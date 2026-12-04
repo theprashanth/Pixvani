@@ -19,7 +19,9 @@ import type { EngineManager } from '../services/engine'
 import type { ProcessingManager } from '../services/processing'
 import { clearThumbnails, listImages, scanSummary } from '../../../../database/repositories/images'
 import { listJobEvents } from '../../../../database/repositories/jobs'
-import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, removeFromGroup, resetGroup, setRepresentative, uniqueCount } from '../../../../database/repositories/groups'
+import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGroups, removeFromGroup, resetGroup, setRepresentative, splitGroup, uniqueCount } from '../../../../database/repositories/groups'
+import { clearFacialData, faceStats, facesForImages, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
+import type { ModelManager } from '../services/models'
 import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
 
@@ -32,6 +34,7 @@ export interface HandlerContext {
   mediaDir: string
   isTrustedSender: (e: IpcMainInvokeEvent) => boolean
   dbPath: string
+  models: ModelManager
 }
 
 export function broadcast(channel: string, payload: unknown) {
@@ -182,6 +185,14 @@ export function registerHandlers(ctx: HandlerContext) {
 
   handle(IPC.engineStatus, () => engine.getStatus())
   handle(IPC.engineRestart, () => engine.restart())
+  handle(IPC.engineModels, () => ctx.models.list())
+  handle(IPC.engineInstallModels, async () => {
+    if (ctx.processing.active()) throw new Error('Wait for processing to finish or pause it first.')
+    const list = await ctx.models.install((p) => broadcast(IPC.engineInstallProgress, p))
+    await engine.restart()
+    notify('success', 'AI models installed', 'Face detection and recognition models are verified and ready.')
+    return list
+  })
 
   const proc = ctx.processing
   handle(IPC.procStart, async (id: unknown) => { await proc.start(v.id.parse(id)); return true as const })
@@ -225,6 +236,31 @@ export function registerHandlers(ctx: HandlerContext) {
     if (proc.active()) throw new Error('Wait for processing to finish first.')
     proc.group(pid)
     return dupSummary(pid)
+  })
+
+  handle(IPC.groupsMerge, (ids: unknown) => {
+    const list = z.array(v.id).min(2).max(50).parse(ids)
+    list.forEach((g) => editable(g))
+    return fresh(mergeGroups(db, list))
+  })
+  handle(IPC.groupsSplit, (gid: unknown, ids: unknown) => {
+    const g = editable(gid)
+    return fresh(splitGroup(db, g.id, z.array(v.id).min(1).max(500).parse(ids)))
+  })
+
+  handle(IPC.facesSummary, (id: unknown) => faceStats(db, v.id.parse(id)))
+  handle(IPC.facesForImages, (ids: unknown) => facesForImages(db, z.array(v.id).max(500).parse(ids)))
+  handle(IPC.facesPeople, (id: unknown) => listPeople(db, v.id.parse(id)))
+  handle(IPC.facesSetLabel, (cid: unknown, label: unknown) => {
+    setPersonLabel(db, v.id.parse(cid), z.enum(['bride', 'groom', 'family', 'friend', 'relative']).nullable().parse(label))
+    return true as const
+  })
+  handle(IPC.facesClear, (id: unknown) => {
+    const pid = id == null ? undefined : v.id.parse(id)
+    if (proc.active()) throw new Error('Wait for processing to finish or pause it first.')
+    const deleted = clearFacialData(db, pid)
+    notify('info', 'Facial data cleared', `${deleted.toLocaleString('en-IN')} face record(s) and all face/image embeddings were deleted. Groups are kept; run AI processing again to rebuild face-aware grouping.`)
+    return { deleted }
   })
 
   const cacheInfo = async () => {

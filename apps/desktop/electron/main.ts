@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { IPC } from '@shared/contracts/ipc'
 import { openDatabase, type Db } from '../../../database/connection'
 import { addNotification } from '../../../database/repositories/notifications'
+import { ModelManager } from './services/models'
 import { EngineManager } from './services/engine'
 import { AuthorizedRoots, isWithin } from './services/paths'
 import { listVolumes, watchVolumes } from './services/storage'
@@ -93,7 +94,9 @@ app.whenReady().then(async () => {
     cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } })
   })
 
-  engine = new EngineManager(appRoot)
+  const modelsDir = path.join(userData, 'models')
+  engine = new EngineManager(appRoot, modelsDir)
+  const models = new ModelManager(appRoot, modelsDir, db)
   engine.on('status', (s) => broadcast(IPC.engineStatusEvent, s))
 
   for (const pid of recoverInterruptedJobs(db)) {
@@ -106,7 +109,7 @@ app.whenReady().then(async () => {
 
   const roots = new AuthorizedRoots()
   const isTrustedSender = (e: IpcMainInvokeEvent) => !!e.senderFrame && isTrustedUrl(e.senderFrame.url)
-  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, isTrustedSender, dbPath })
+  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, isTrustedSender, dbPath, models })
 
   processing.on('finished', (pid: number, outcome: string) => {
     const p = getProject(db!, pid)
