@@ -49,7 +49,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
 - **Zsh note:** `for p in "a b"; do set -- $p` does not split in zsh; pass paths explicitly (a run went to a wrong empty userData this way).
 - **Scratch data is per session.** Previous runs lived in a session scratchpad and may be gone. To recreate them, re-run `scripts/run-report.mjs` for each folder into a new `PIXVANI_USERDATA` (about 25 min for 10160220; 10060220 is smaller). A re-run resumes pending stages.
 - The spec is "Pixvani Master Development Specification v3.0" (summary: [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). No fake results, no source modification, everything local, commercial licences only.
-- `main` was pushed to `theprashanth/Pixvani` up to the Phase 5 handoff (a345b74). Later commits are local until the user asks to push. **Push only when the user asks.**
+- `main` was pushed to `theprashanth/Pixvani` up to Phase 10 (81e24d6) on 2026-12-04. **Push only when the user asks.**
 
 ## How to run
 ```bash
