@@ -1,6 +1,7 @@
 import type { FaceBox, PersonLabel } from '../../shared/types'
 import { clusterPeople, eyeRatio } from '../../apps/desktop/electron/analysis/faces'
 import { transaction, type Db } from '../connection'
+import { faceStates, type QFace } from '../../apps/desktop/electron/analysis/quality'
 
 export interface EngineFace { bbox: number[]; landmarks: number[]; score: number; size_px: number; roll: number; yaw: number; embedding: string }
 export interface FaceResult { id: number; ok: boolean; faces?: EngineFace[]; image_embedding?: string; error?: string; missing?: boolean; models_missing?: boolean }
@@ -88,10 +89,17 @@ export function writePersonClusters(db: Db, projectId: number, faces: ClusterRow
 export function facesForImages(db: Db, imageIds: number[]): Record<number, FaceBox[]> {
   const out: Record<number, FaceBox[]> = {}
   if (imageIds.length === 0) return out
-  const rows = db.prepare(`SELECT f.id, f.image_id imageId, f.x, f.y, f.w, f.h, f.confidence, f.size_px sizePx, f.cluster_id clusterId, c.label
+  const rows = db.prepare(`SELECT f.id, f.image_id imageId, f.x, f.y, f.w, f.h, f.confidence, f.size_px sizePx, f.cluster_id clusterId, c.label,
+      f.eyes_found eyesFound, f.blink_left blinkLeft, f.blink_right blinkRight, f.eye_px eyePx, f.smile, f.q_sharpness sharpness, f.q_clipped clipped
     FROM faces f LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.image_id IN (${imageIds.map(() => '?').join(',')}) ORDER BY f.image_id, f.x`)
-    .all(...imageIds) as unknown as (FaceBox & { imageId: number })[]
-  for (const r of rows) { const { imageId, ...f } = r; (out[imageId] ??= []).push(f) }
+    .all(...imageIds) as unknown as (FaceBox & Omit<QFace, 'eyesFound'> & { imageId: number; eyesFound: number | null })[]
+  const byImage: Record<number, typeof rows> = {}
+  for (const r of rows) (byImage[r.imageId] ??= []).push(r)
+  for (const [id, fs] of Object.entries(byImage)) {
+    // Face states use the same rules as the quality score (main subject, eyes, turned away, covered, smiling).
+    const states = faceStates(fs.map((f) => ({ ...f, eyesFound: !!f.eyesFound, detScore: f.confidence })))
+    out[Number(id)] = fs.map((f, i) => ({ id: f.id, x: f.x, y: f.y, w: f.w, h: f.h, confidence: f.confidence, sizePx: f.sizePx, clusterId: f.clusterId, label: f.label, state: states[i] }))
+  }
   return out
 }
 

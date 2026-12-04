@@ -9,7 +9,8 @@ import { computeSelection, listReviewPhotos, selectionSummary, setFavourite, set
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
 const q = (score: number, reasons: string[] = [], confidence: QualityScore['confidence'] = 'high'): QualityScore =>
-  ({ score, rank: 1, profile: 'people', reasons, eyesClosed: 0, mainFaces: 3, eyesRead: 3, confidence })
+  ({ score, rank: 1, profile: 'people', reasons, eyesClosed: 0, mainFaces: 3, eyesRead: 3, confidence,
+    terms: { eyes: 0, turned: 0, covered: 0, smiles: 0, worstFace: 0, faceSharp: 0, sharp: 0, highlights: 0, shadows: 0, noise: 0 }, counts: { closed: 0, turned: 0, covered: 0, smiling: 0 } })
 const group = (members: [number, number, string, string[]?][], extra: Partial<SelGroup> = {}): SelGroup => ({
   id: 1, kind: 'similar', representativeId: members[0][0], confidenceLabel: 'high', needsReview: false, dismissed: false,
   members: members.map(([imageId, score, phash, reasons]) => ({ imageId, filename: `IMG_${imageId}.JPG`, phash, quality: q(score, reasons) })),

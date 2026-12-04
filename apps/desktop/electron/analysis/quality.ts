@@ -6,7 +6,7 @@
  * a photo that is the only one of its kind has no score at all and stays a unique photo.
  */
 import { QUALITY_PRESETS } from '../../../../shared/constants'
-import type { PersonLabel, QualityConfidence, QualityProfile, QualityScore, QualityWeights } from '../../../../shared/types'
+import type { FaceState, PersonLabel, QualityConfidence, QualityProfile, QualityScore, QualityTerm, QualityWeights } from '../../../../shared/types'
 
 export interface QFace {
   w: number; h: number; sizePx: number; label: PersonLabel | null
@@ -61,13 +61,13 @@ export function importance(faces: QFace[]): number[] {
 }
 
 interface Parts {
-  main: number; eyesRead: number; covered: number; coveredPeople: number; closed: number; closedPeople: number; closedCouple: number; turned: number; turnedPeople: number; smiles: number
+  main: number; eyesRead: number; covered: number; coveredPeople: number; closed: number; closedPeople: number; closedCouple: number; turned: number; turnedPeople: number; smiles: number; smiling: number
   faceSharp: number | null; worstFace: number | null; sharp: number; clip: number; faceClip: number; shadow: number; noise: number }
 
 function parts(p: QPhoto): Parts | null {
   if (!p.m) return null
   const imp = importance(p.faces)
-  let covered = 0, coveredPeople = 0, eyesRead = 0, closed = 0, closedPeople = 0, closedCouple = 0, turned = 0, turnedPeople = 0, smiles = 0, fsW = 0, fs = 0, fcW = 0, fc = 0
+  let covered = 0, coveredPeople = 0, eyesRead = 0, closed = 0, closedPeople = 0, closedCouple = 0, turned = 0, turnedPeople = 0, smiles = 0, smiling = 0, fsW = 0, fs = 0, fcW = 0, fc = 0
   const faceLogs: number[] = []
   p.faces.forEach((f, i) => {
     if (!imp[i]) return
@@ -76,7 +76,7 @@ function parts(p: QPhoto): Parts | null {
     const c = closedness(f)
     closed += imp[i] * c
     if (c >= 0.5) { closedPeople++; if (imp[i] > 1) closedCouple++ }
-    if (read && f.smile != null) smiles += imp[i] * clamp01(f.smile / SMILE_FULL)
+    if (read && f.smile != null) { smiles += imp[i] * clamp01(f.smile / SMILE_FULL); if (f.smile >= SMILE_FULL / 2) smiling++ }
     // Turned away or hidden: big enough to read eyes, but the eye model finds no face (profile, back of the head, a hand or
     // pallu over it). The Phase 4 yaw proxy was not used: it saturates at ~45°, so flattering three-quarter poses read as profiles.
     if (eyesReadable(f) && !f.eyesFound) { turned += imp[i]; turnedPeople++ }
@@ -89,7 +89,7 @@ function parts(p: QPhoto): Parts | null {
     if (f.clipped != null) { fc += imp[i] * f.clipped; fcW += imp[i] }
   })
   return {
-    main: imp.filter((v) => v > 0).length, eyesRead, covered, coveredPeople, closed, closedPeople, closedCouple, turned, turnedPeople, smiles,
+    main: imp.filter((v) => v > 0).length, eyesRead, covered, coveredPeople, closed, closedPeople, closedCouple, turned, turnedPeople, smiles, smiling,
     // The softest measurable main face, so one sharp face cannot hide a blurred one (only meaningful with 2+ faces).
     faceSharp: fsW ? fs / fsW : null, worstFace: faceLogs.length >= 2 ? Math.min(...faceLogs) : null, sharp: Math.log2(Math.max(1, p.m.sharpness)),
     clip: p.m.clippedHighlights, faceClip: fcW ? fc / fcW : 0, shadow: p.m.crushedShadows, noise: Math.log2(Math.max(0.05, p.m.noise))
@@ -100,6 +100,26 @@ function confidence(profile: QualityProfile, x: Parts): QualityConfidence {
   if (profile === 'scene' || x.main === 0) return 'high' // global metrics are always measured
   const r = x.eyesRead / x.main
   return r >= 0.7 ? 'high' : r >= 0.4 ? 'medium' : 'low'
+}
+
+const TERMS: QualityTerm[] = ['eyes', 'turned', 'covered', 'smiles', 'worstFace', 'faceSharp', 'sharp', 'highlights', 'shadows', 'noise']
+
+/** How each face reads, with the same rules the score uses (main subject, eyes, turned away, covered, smiling). */
+export function faceStates(faces: QFace[]): FaceState[] {
+  const imp = importance(faces)
+  return faces.map((f, i) => {
+    const readable = eyesReadable(f)
+    const turned = readable && !f.eyesFound
+    const c = closedness(f)
+    const read = readable && f.eyesFound && f.blinkLeft != null && f.blinkRight != null
+    return {
+      main: imp[i] > 0,
+      eyes: !read ? 'unread' : c >= 0.5 ? 'closed' : c >= 0.25 ? 'half' : 'open',
+      turned,
+      covered: !turned && f.detScore != null && f.sizePx >= MAIN_FACE_PX && clamp01((COVER_CLEAR - f.detScore) / (COVER_CLEAR - COVER_FULL)) >= 0.5,
+      smile: read && f.smile != null && f.smile >= SMILE_FULL / 2
+    }
+  })
 }
 
 /** Scores the members of one shot group against each other. Members without measurements get no score. */
@@ -118,36 +138,38 @@ export function scoreGroup(photos: QPhoto[], weights: QualityWeights = DEFAULT_W
     clip: Math.min(...ps.map((e) => e.x.clip)), faceClip: Math.min(...ps.map((e) => e.x.faceClip)), shadow: Math.min(...ps.map((e) => e.x.shadow)), noise: Math.min(...ps.map((e) => e.x.noise))
   }
   for (const { p, x } of ps) {
-    const pen: { pts: number; why: string }[] = []
+    const pen: { term: QualityTerm; pts: number; why: string }[] = []
     // Relative too: in rituals people often look down in every frame; only extra closed eyes versus the best frame count.
     if (x.closed - best.closed > 0.05) {
       const extra = x.closedPeople - best.closedPeople
       const couple = x.closedCouple ? ' (incl. the couple)' : ''
       const why = extra > 0 ? `Eyes closed: ${extra} more main ${extra === 1 ? 'person' : 'people'} than the best shot${couple}` : `Eyes more closed than in the best shot${couple}`
-      pen.push({ pts: P.eyeClosed * weights.eyes * (x.closed - best.closed), why })
+      pen.push({ term: 'eyes', pts: P.eyeClosed * weights.eyes * (x.closed - best.closed), why })
     }
     // Turned away and smiles are relative too: a candid profile is only penalised when another shot of the same people faces the camera.
     if (x.turned - best.turned > 0.05) {
       const extra = x.turnedPeople - best.turnedPeople
-      pen.push({ pts: P.turnedAway * (weights.pose ?? 1) * (x.turned - best.turned), why: extra > 0 ? `Face turned away or hidden: ${extra} more main ${extra === 1 ? 'person' : 'people'} than the best shot` : 'The couple turned away or hidden more than in the best shot' })
+      pen.push({ term: 'turned', pts: P.turnedAway * (weights.pose ?? 1) * (x.turned - best.turned), why: extra > 0 ? `Face turned away or hidden: ${extra} more main ${extra === 1 ? 'person' : 'people'} than the best shot` : 'The couple turned away or hidden more than in the best shot' })
     }
     if (x.covered - best.covered > 0.05) {
       const extra = x.coveredPeople - best.coveredPeople
-      pen.push({ pts: P.covered * (weights.pose ?? 1) * (x.covered - best.covered), why: extra > 0 ? `Face partly covered: ${extra} more main ${extra === 1 ? 'person' : 'people'} than the best shot` : 'Faces more covered than in the best shot' })
+      pen.push({ term: 'covered', pts: P.covered * (weights.pose ?? 1) * (x.covered - best.covered), why: extra > 0 ? `Face partly covered: ${extra} more main ${extra === 1 ? 'person' : 'people'} than the best shot` : 'Faces more covered than in the best shot' })
     }
-    if (best.smiles - x.smiles > 0.05) pen.push({ pts: P.smile * (weights.expression ?? 1) * (best.smiles - x.smiles), why: 'Fewer smiles than the best shot' })
-    if (x.worstFace != null && Number.isFinite(best.worstFace)) pen.push({ pts: P.worstFaceHalving * weights.faceSharpness * Math.max(0, best.worstFace - x.worstFace), why: 'Softest face less sharp than in the best shot' })
-    if (x.faceSharp != null && Number.isFinite(best.faceSharp)) pen.push({ pts: P.faceHalving * weights.faceSharpness * (best.faceSharp - x.faceSharp), why: 'Faces less sharp than the best shot' })
-    pen.push({ pts: (profile === 'scene' ? P.sceneHalving : P.peopleHalving) * weights.sharpness * (best.sharp - x.sharp), why: 'Less sharp than the best shot' })
-    pen.push({ pts: weights.exposure * (P.highlight * (x.clip - best.clip) + P.faceClip * (x.faceClip - best.faceClip)), why: 'More blown-out highlights' })
-    pen.push({ pts: P.shadow * weights.exposure * (x.shadow - best.shadow), why: 'More crushed shadows' })
-    pen.push({ pts: P.noiseDoubling * weights.noise * (x.noise - best.noise), why: 'Noisier' })
+    if (best.smiles - x.smiles > 0.05) pen.push({ term: 'smiles', pts: P.smile * (weights.expression ?? 1) * (best.smiles - x.smiles), why: 'Fewer smiles than the best shot' })
+    if (x.worstFace != null && Number.isFinite(best.worstFace)) pen.push({ term: 'worstFace', pts: P.worstFaceHalving * weights.faceSharpness * Math.max(0, best.worstFace - x.worstFace), why: 'Softest face less sharp than in the best shot' })
+    if (x.faceSharp != null && Number.isFinite(best.faceSharp)) pen.push({ term: 'faceSharp', pts: P.faceHalving * weights.faceSharpness * (best.faceSharp - x.faceSharp), why: 'Faces less sharp than the best shot' })
+    pen.push({ term: 'sharp', pts: (profile === 'scene' ? P.sceneHalving : P.peopleHalving) * weights.sharpness * (best.sharp - x.sharp), why: 'Less sharp than the best shot' })
+    pen.push({ term: 'highlights', pts: weights.exposure * (P.highlight * (x.clip - best.clip) + P.faceClip * (x.faceClip - best.faceClip)), why: 'More blown-out highlights' })
+    pen.push({ term: 'shadows', pts: P.shadow * weights.exposure * (x.shadow - best.shadow), why: 'More crushed shadows' })
+    pen.push({ term: 'noise', pts: P.noiseDoubling * weights.noise * (x.noise - best.noise), why: 'Noisier' })
     const total = pen.reduce((s, e) => s + e.pts, 0)
     out.set(p.imageId, {
       score: Math.round(Math.max(0, 100 - total)), rank: 0, profile,
       reasons: pen.filter((e) => e.pts >= 2).sort((a, b) => b.pts - a.pts).map((e) => `${e.why} (−${Math.round(e.pts)})`),
       eyesClosed: Math.max(0, x.closedPeople - best.closedPeople),
-      mainFaces: x.main, eyesRead: x.eyesRead, confidence: confidence(profile, x)
+      mainFaces: x.main, eyesRead: x.eyesRead, confidence: confidence(profile, x),
+      terms: Object.fromEntries(TERMS.map((t) => [t, Math.round(10 * pen.filter((e) => e.term === t).reduce((a, e) => a + e.pts, 0)) / 10])) as Record<QualityTerm, number>,
+      counts: { closed: x.closedPeople, turned: x.turnedPeople, covered: x.coveredPeople, smiling: x.smiling }
     })
   }
   const order = [...out.entries()].sort((a, b) => b[1].score - a[1].score)

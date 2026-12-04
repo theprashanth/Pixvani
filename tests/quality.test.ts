@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { scoreGroup, type QFace, type QPhoto } from '../apps/desktop/electron/analysis/quality'
+import { faceStates, scoreGroup, type QFace, type QPhoto } from '../apps/desktop/electron/analysis/quality'
+import { compareShots } from '../shared/compare'
 
 const face = (o: Partial<QFace> = {}): QFace => ({ w: 0.1, h: 0.12, sizePx: 120, label: null, eyesFound: true, blinkLeft: 0.05, blinkRight: 0.05, sharpness: 400, clipped: 0, ...o })
 const m = (o: Partial<NonNullable<QPhoto['m']>> = {}) => ({ sharpness: 1500, brightness: 0.5, clippedHighlights: 0.01, crushedShadows: 0.01, noise: 2, ...o })
@@ -125,5 +126,30 @@ describe('quality scoring (relative within a shot group)', () => {
     const s = scoreGroup([photo(1, [face({ detScore: 0.95 }), face({ detScore: 0.95 })]), photo(2, [face({ detScore: 0.66 }), face({ detScore: 0.95 })])])
     expect(s.get(1)!.rank).toBe(1)
     expect(s.get(2)!.reasons.join()).toMatch(/partly covered: 1 more main person/)
+  })
+})
+
+describe('shot-by-shot comparison', () => {
+  it('terms add up to the points lost and name what separates two shots', () => {
+    const base = Array.from({ length: 4 }, () => face())
+    const s = scoreGroup([photo(1, base), photo(2, base.map((f, i) => (i < 2 ? face({ blinkLeft: 0.9, blinkRight: 0.9 }) : f)), { sharpness: 750 })])
+    const a = s.get(1)!, b = s.get(2)!
+    const lost = Object.values(b.terms).reduce((x, y) => x + y, 0)
+    expect(Math.abs(100 - lost - b.score)).toBeLessThanOrEqual(1)
+    expect(b.counts.closed).toBe(2)
+    const d = compareShots(b, a)
+    expect(d[0]).toMatchObject({ term: 'eyes', left: '2 people', right: '0 people', better: 'right' })
+    expect(d.some((x) => x.term === 'sharp' && x.better === 'right')).toBe(true)
+    // Mirrored when the sides swap; identical shots show nothing.
+    expect(compareShots(a, b)[0].better).toBe('left')
+    expect(compareShots(a, a)).toEqual([])
+  })
+
+  it('face states follow the score rules', () => {
+    const st = faceStates([face(), face({ blinkLeft: 0.9, blinkRight: 0.9 }), face({ eyesFound: false }), face({ w: 0.01, h: 0.01, sizePx: 10 }), face({ smile: 0.7 })])
+    expect(st.map((x) => x.eyes)).toEqual(['open', 'closed', 'unread', 'unread', 'open'])
+    expect(st[2].turned).toBe(true)
+    expect(st[3].main).toBe(false)
+    expect(st[4].smile).toBe(true)
   })
 })

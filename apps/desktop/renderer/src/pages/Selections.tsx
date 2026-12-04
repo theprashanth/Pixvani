@@ -1,10 +1,11 @@
-import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, Grid3x3, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SELECTION_MODES } from '@shared/constants'
 import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
 import { ReviewGrid, origUrl } from '../components/ReviewGrid'
+import { FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
 import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -268,7 +269,7 @@ export function Selections() {
         onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
       {viewer && (() => {
         const vg = groups.find((g) => g.id === viewer.groupId)
-        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} onDecide={locked || busy ? undefined : decide}
+        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} faces={faces} onDecide={locked || busy ? undefined : decide}
           onMove={(imageId) => { setViewer({ groupId: vg.id, imageId }); setFocus({ group: vg, imageId }) }} onClose={() => setViewer(null)} />
       })()}
     </div>
@@ -280,18 +281,26 @@ const PREVIEWABLE = /\.(jpe?g|png|webp)$/i
 
 /**
  * Full-screen viewer for one group: the original (JPEG/PNG/WebP; RAW and HEIC from the thumbnail), every shot of the
- * group in a strip, side-by-side compare with the lead kept shot, and Keep / Leave out.
- * Keys: ← → move · P keep · X leave out · A automatic · C compare · Esc close.
+ * group in a strip, side-by-side compare (with the kept shot or the previous shot) with what separates the two,
+ * a faces grid (every shot's main faces in rows) for large group photos, and Keep / Leave out.
+ * Keys: ← → move · P keep · X leave out · A automatic · C compare · V compare with kept/previous · F faces grid · Esc close.
  */
-function GroupViewer({ g, projectId, imageId, onDecide, onMove, onClose }: {
-  g: DuplicateGroup; projectId: number; imageId: number; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void; onMove: (id: number) => void; onClose: () => void
+function GroupViewer({ g, projectId, imageId, faces, onDecide, onMove, onClose }: {
+  g: DuplicateGroup; projectId: number; imageId: number; faces: FaceMap; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void; onMove: (id: number) => void; onClose: () => void
 }) {
   const [compare, setCompare] = useState(false)
+  const [vsPrev, setVsPrev] = useState(false)
+  const [grid, setGrid] = useState(false)
+  const n = g.members.length
   const idx = Math.max(0, g.members.findIndex((m) => m.imageId === imageId))
   const cur = g.members[idx]
   const lead = g.members.filter((m) => m.selection?.decision === 'keep').sort((a, b) => (b.quality?.score ?? 0) - (a.quality?.score ?? 0))[0]
     ?? g.members.find((m) => m.imageId === g.representativeId) ?? g.members[0]
-  const other = compare ? (lead.imageId !== cur.imageId ? lead : g.members[(idx + 1) % g.members.length]) : null
+  const prev = g.members[(idx - 1 + n) % n]
+  // Beside the kept shot by default; beside the previous shot when asked, or when this is the kept shot.
+  const useVsPrev = vsPrev || lead.imageId === cur.imageId
+  const other = compare && n > 1 ? (useVsPrev ? prev : lead) : null
+  const otherLabel = other ? (useVsPrev ? 'Previous shot' : 'Kept shot') : ''
   const keys = useRef({ cur, onDecide, onMove, onClose, idx })
   keys.current = { cur, onDecide, onMove, onClose, idx }
   useEffect(() => {
@@ -302,7 +311,9 @@ function GroupViewer({ g, projectId, imageId, onDecide, onMove, onClose }: {
       if (key === 'escape') k.onClose()
       else if (key === 'arrowright' || key === 'arrowdown') k.onMove(g.members[(k.idx + 1) % n].imageId)
       else if (key === 'arrowleft' || key === 'arrowup') k.onMove(g.members[(k.idx - 1 + n) % n].imageId)
-      else if (key === 'c') setCompare((c) => !c)
+      else if (key === 'c') { setGrid(false); setCompare((c) => !c) }
+      else if (key === 'v') { setGrid(false); setCompare(true); setVsPrev((v) => !v) }
+      else if (key === 'f') setGrid((v) => !v)
       else if (k.onDecide && key === 'p') k.onDecide(k.cur, 'keep')
       else if (k.onDecide && key === 'x') k.onDecide(k.cur, 'reject')
       else if (k.onDecide && key === 'a') k.onDecide(k.cur, null)
@@ -318,16 +329,25 @@ function GroupViewer({ g, projectId, imageId, onDecide, onMove, onClose }: {
       <div className="flex items-center gap-3 px-4 py-2 text-white/90 text-[13px]">
         <strong>Group {String(g.id).padStart(3, '0')}</strong><span className="text-white/60">Photo {idx + 1} of {g.members.length}</span>
         <span className="flex-1" />
-        <Button size="sm" variant={compare ? 'primary' : 'secondary'} icon={<Columns2 className="size-4" />} onClick={() => setCompare((c) => !c)} title="Show beside the kept shot (C)">Compare</Button>
+        {compare && !grid && n > 1 && <Button size="sm" variant="secondary" onClick={() => setVsPrev((v) => !v)} disabled={lead.imageId === cur.imageId}
+          title="Switch between the kept shot and the previous shot (V)">Against: {useVsPrev ? 'previous shot' : 'kept shot'}</Button>}
+        <Button size="sm" variant={compare && !grid ? 'primary' : 'secondary'} icon={<Columns2 className="size-4" />} onClick={() => { setGrid(false); setCompare((c) => !c) }} title="Show beside another shot with what differs (C)">Compare</Button>
+        <Button size="sm" variant={grid ? 'primary' : 'secondary'} icon={<Grid3x3 className="size-4" />} onClick={() => setGrid((v) => !v)} title="Every shot's faces side by side (F)">Faces</Button>
         <button onClick={onClose} className="size-9 rounded-full hover:bg-white/10 flex items-center justify-center" aria-label="Close preview (Esc)"><X className="size-5" /></button>
       </div>
+      {grid ? <FacesGrid members={g.members} faces={faces} projectId={projectId} currentId={cur.imageId} onDecide={onDecide}
+        onPick={(id) => { onMove(id); setGrid(false) }} /> : <>
       <div className="relative flex-1 min-h-0 flex gap-2 px-4">
-        {[cur, ...(other ? [other] : [])].map((m, side) => <ViewerPhoto key={m.imageId} m={m} projectId={projectId} label={other ? (side === 0 ? 'This shot' : m.imageId === lead.imageId ? 'Kept shot' : 'Next shot') : null} />)}
+        {(other && useVsPrev ? [other, cur] : [cur, ...(other ? [other] : [])]).map((m) => <ViewerPhoto key={m.imageId} m={m} projectId={projectId} label={other ? (m === cur ? 'This shot' : otherLabel) : null} />)}
         {g.members.length > 1 && <>
           <button onClick={() => onMove(g.members[(idx - 1 + g.members.length) % g.members.length].imageId)} aria-label="Previous photo" className="absolute left-6 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center"><ChevronLeft className="size-6" /></button>
           <button onClick={() => onMove(g.members[(idx + 1) % g.members.length].imageId)} aria-label="Next photo" className="absolute right-6 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center"><ChevronRight className="size-6" /></button>
         </>}
       </div>
+      {other && (useVsPrev
+        ? <ShotDiffPanel left={other} right={cur} leftLabel={otherLabel} rightLabel="This shot" />
+        : <ShotDiffPanel left={cur} right={other} leftLabel="This shot" rightLabel={otherLabel} />)}
+      </>}
       <div className="px-4 pt-3 pb-2 flex items-center gap-3 flex-wrap text-white/90 text-[13px]">
         <strong>{cur.filename}</strong>
         {cur.quality && <QualityChip q={cur.quality} />}
@@ -351,7 +371,7 @@ function GroupViewer({ g, projectId, imageId, onDecide, onMove, onClose }: {
           </button>
         ))}
       </div>
-      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · P keep · X leave out · A automatic · C compare · Esc close. Nothing is deleted.</p>
+      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · Esc close. Nothing is deleted.</p>
     </div>
   )
 }
@@ -424,12 +444,24 @@ function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect,
         <span className="text-[12px] text-muted">{formatBytes(totalBytes)}{g.metrics.timeSpanSec != null && ` · ${Math.round(g.metrics.timeSpanSec)}s apart`}{g.metrics.maxPhashDistance != null && ` · max diff ${g.metrics.maxPhashDistance}/64`}</span>
       </div>
       <div className="flex gap-4">
-        <button onClick={() => onOpen(rep.imageId)} title="Open large preview" className={cx('relative cursor-zoom-in w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2 flex items-center justify-center', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
-          <FaceFrame projectId={projectId} m={rep} faces={faces[rep.imageId] ?? []} className={rep.width && rep.height && rep.width < rep.height ? 'h-full' : 'w-full'} />
-          <span className="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full bg-black/60 text-white flex items-center gap-1" title={rep.selection?.reason}><Crown className="size-3" />{keepWord}{rep.selection && !rep.selection.auto && ' · you'}</span>
+        <div className={cx('relative w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
+          <button onClick={() => onOpen(rep.imageId)} title={`Open large preview${rep.selection ? `\n${rep.selection.reason}` : ''}`} className="size-full cursor-zoom-in flex items-center justify-center">
+            <FaceFrame projectId={projectId} m={rep} faces={faces[rep.imageId] ?? []} className={cx(rep.width && rep.height && rep.width < rep.height ? 'h-full' : 'w-full', rep.selection?.decision === 'reject' && 'opacity-45')} />
+          </button>
+          <span className="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full bg-black/60 text-white flex items-center gap-1 pointer-events-none"><Crown className="size-3" />{keepWord}{rep.selection && !rep.selection.auto && ' · you'}</span>
           {rep.quality && <QualityChip q={rep.quality} className="absolute top-2 right-2" />}
-          <span className="absolute bottom-0 inset-x-0 px-2 py-1 text-[11px] text-white bg-black/50 truncate text-left">{rep.filename}</span>
-        </button>
+          {splitting && <input type="checkbox" aria-label="Move to new group" className="absolute top-9 left-2 size-4" checked={splitting.includes(rep.imageId)} onChange={(e) => setSplitting((s) => (e.target.checked ? [...(s ?? []), rep.imageId] : (s ?? []).filter((x) => x !== rep.imageId)))} />}
+          {/* The lead photo gets the same choices as every other shot, always visible. */}
+          <div className="absolute bottom-0 inset-x-0 flex items-center gap-1 pl-2 pr-1 py-1 bg-black/60 text-white text-[11px]">
+            <span className="flex-1 truncate text-left">{rep.filename}</span>
+            {!disabled && !g.dismissed && !splitting && <>
+              {rep.selection?.decision === 'keep'
+                ? <button onClick={() => onDecide(rep, 'reject')} className="h-6 px-2 rounded bg-white/15 hover:bg-white/25" title="Leave this photo out of the selection (nothing is deleted)">Leave out</button>
+                : <button onClick={() => onDecide(rep, 'keep')} className="h-6 px-2 rounded bg-primary hover:opacity-90" title="Keep this photo">Keep</button>}
+              <button onClick={() => onRemove(rep.imageId)} className="h-6 px-2 rounded bg-white/15 hover:bg-white/25" title="This photo is different — remove it from the group">Not same</button>
+            </>}
+          </div>
+        </div>
         <div className="flex-1 min-w-0">
           <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2">
             {g.members.filter((m) => m.imageId !== rep.imageId).map((m) => (

@@ -271,7 +271,7 @@ export interface DuplicateSummary {
 export type PersonLabel = 'bride' | 'groom' | 'family' | 'friend' | 'relative'
 
 /** A detected face. Coordinates are normalised (0–1) in the orientation-corrected photo. */
-export interface FaceBox { id: number; x: number; y: number; w: number; h: number; confidence: number; sizePx: number; clusterId: number | null; label: PersonLabel | null }
+export interface FaceBox { id: number; x: number; y: number; w: number; h: number; confidence: number; sizePx: number; clusterId: number | null; label: PersonLabel | null; state?: FaceState }
 
 /** A reference photo the user supplied for a role; matchedPeople = person clusters currently labelled from it. */
 /** A user-supplied photo of a known person (bride, groom, family). cropPath is a file name under the app's refs/<project>/ folder. */
@@ -297,4 +297,15 @@ export type QualityProfile = 'couple' | 'people' | 'scene'
 export type QualityConfidence = 'high' | 'medium' | 'low'
 /** Relative quality of one photo within its shot group (100 = best on every measured aspect). eyesClosed = main people with closed eyes beyond the best shot.
  *  mainFaces / eyesRead: main subjects in this photo and how many of them had readable eyes (coverage). */
-export interface QualityScore { score: number; rank: number; profile: QualityProfile; reasons: string[]; eyesClosed: number; mainFaces: number; eyesRead: number; confidence: QualityConfidence }
+/** One measured aspect of a quality score. Points are lost against the group's best shot, so two shots of a group compare term by term. */
+export type QualityTerm = 'eyes' | 'turned' | 'covered' | 'smiles' | 'worstFace' | 'faceSharp' | 'sharp' | 'highlights' | 'shadows' | 'noise'
+/** Main people in a photo per state, for plain "2 vs 0" comparisons. */
+export interface QualityCounts { closed: number; turned: number; covered: number; smiling: number }
+export interface QualityScore {
+  score: number; rank: number; profile: QualityProfile; reasons: string[]; eyesClosed: number; mainFaces: number; eyesRead: number; confidence: QualityConfidence
+  /** Points lost per aspect against the group's best (0 = as good as the best shot). */
+  terms: Record<QualityTerm, number>
+  counts: QualityCounts
+}
+/** How a face reads in the quality analysis. main = counts in the score; eyes 'unread' = too small, hidden or turned. */
+export interface FaceState { main: boolean; eyes: 'open' | 'half' | 'closed' | 'unread'; turned: boolean; covered: boolean; smile: boolean }
