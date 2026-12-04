@@ -1,5 +1,5 @@
 {
-  "_comment": "Models required by Phase 4. Shared by the engine (installed checks) and the desktop app (downloads). URLs are pinned to a commit; files are verified by SHA-256 before use. See AI_MODELS.md.",
+  "_comment": "Models required by Phases 4–5. Shared by the engine (installed checks) and the desktop app (downloads). URLs are pinned to a commit; files are verified by SHA-256 before use. See AI_MODELS.md.",
   "models": [
     {
       "id": "yunet-face-detector",
@@ -30,6 +30,16 @@
       "url": "https://huggingface.co/onnx-community/dinov2-small/resolve/8b1f705a3a7f6f062f6bdd21986c1583d3ef105d/onnx/model.onnx",
       "sha256": "f22797eabf810a75e41de68d378541ebea372122b25c4ce3ef25ff618250c20a",
       "size": 88532934
+    },
+    {
+      "id": "mediapipe-face-landmarker",
+      "name": "MediaPipe Face Landmarker (eye state)",
+      "file": "face_landmarker.task",
+      "version": "v2 float16 (litert-community@cfb66f4)",
+      "license": "Apache-2.0",
+      "url": "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1/face_landmarker.task",
+      "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+      "size": 3758596
     }
   ]
 }

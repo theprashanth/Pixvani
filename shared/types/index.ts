@@ -147,7 +147,7 @@ export interface AppInfo {
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
-export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'grouping' | 'done'
+export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'quality' | 'grouping' | 'done'
 
 export interface ProcessingProgress {
   projectId: number

@@ -104,6 +104,10 @@ describe('processing pipeline (real engine)', () => {
     const fr = db.prepare("SELECT SUM(face_status = 'done') done, SUM(image_embedding IS NOT NULL) emb, COALESCE(SUM(face_count), 0) faces FROM images WHERE project_id = ?").get(p.id) as { done: number; emb: number; faces: number }
     expect(fr).toEqual({ done: 150, emb: 150, faces: 0 })
     expect(seen.some((x) => x.stage === 'faces' && x.processed === 150)).toBe(true)
+    // Phase 5 quality metrics measured for every analysed photo
+    const qr = db.prepare("SELECT SUM(i.quality_status = 'done') done, COUNT(q.image_id) rows FROM images i LEFT JOIN image_quality q ON q.image_id = i.id WHERE i.project_id = ?").get(p.id) as { done: number; rows: number }
+    expect(qr).toEqual({ done: 150, rows: 150 })
+    expect(seen.some((x) => x.stage === 'quality' && x.processed === 150)).toBe(true)
     expect(hashDir(src)).toBe(before)
     expect(readdirSync(src).some((f) => f.includes('thumb') || f.endsWith('.db'))).toBe(false)
   }, 300000)

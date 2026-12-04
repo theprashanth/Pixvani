@@ -15,12 +15,13 @@ import { AnalysisRunner } from '../analysis/runner'
 import { groupCounts, loadDupItems, replaceAutoGroups } from '../../../../database/repositories/groups'
 import { getPreferences } from '../../../../database/repositories/preferences'
 import { loadMomentItems, replaceMoments } from '../../../../database/repositories/moments'
+import { qualityBatch, saveQualityResults, type QualityResult } from '../../../../database/repositories/quality'
 import { loadClusterInput, saveFaceResults, writePersonClusters, type FaceResult } from '../../../../database/repositories/faces'
 
 /** Minimal engine surface used here (lets tests substitute a fake). */
 export interface EngineLike { request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown> }
 
-interface Checkpoint { stage: 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'grouping'; run: number }
+interface Checkpoint { stage: 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'quality' | 'grouping'; run: number }
 
 const BATCH = 24
 const DISCOVERY_FLUSH = 400
@@ -166,6 +167,11 @@ export class ProcessingManager extends EventEmitter {
       }
       if (cp.stage === 'faces') {
         await this.analyzeFaces(project, elapsed)
+        cp = { stage: 'quality', run: cp.run }
+        updateJob(this.db, c.jobId, { stage: 'quality', checkpoint: cp, elapsedMs: elapsed() })
+      }
+      if (cp.stage === 'quality') {
+        await this.analyzeQuality(project, elapsed)
         cp = { stage: 'grouping', run: cp.run }
         updateJob(this.db, c.jobId, { stage: 'grouping', checkpoint: cp, elapsedMs: elapsed() })
       }
@@ -393,6 +399,45 @@ export class ProcessingManager extends EventEmitter {
       }
       this.log(project.id, 'success', `Found ${faces.toLocaleString('en-IN')} face(s) in ${processed.toLocaleString('en-IN')} photo(s)${failed ? ` (${failed} could not be analysed)` : ''}.`)
     }
+  }
+
+  /**
+   * Phase 5: measured quality per photo (sharpness, exposure, noise) and per face (sharpness, exposure,
+   * eye state from MediaPipe blendshapes). Uses the stored face boxes. Measurements only; scoring is separate.
+   */
+  private async analyzeQuality(project: Project, elapsed: () => number) {
+    const c = this.current!
+    const pending = (this.db.prepare("SELECT COUNT(*) n FROM images WHERE project_id = ? AND meta_status = 'done' AND face_status IN ('done', 'failed') AND quality_status = 'pending'").get(project.id) as { n: number }).n
+    this.emitProgress({ stage: 'quality', processed: 0, total: pending, failed: 0, ratePerSec: null, etaMs: null })
+    if (pending === 0) return
+    this.log(project.id, 'info', `Measuring sharpness, exposure and eyes for ${pending.toLocaleString('en-IN')} photo(s)…`)
+    let processed = 0, failed = 0, lastId = 0
+    const t0 = Date.now()
+    for (;;) {
+      this.checkStop()
+      const batch = qualityBatch(this.db, project.id, lastId, 8)
+      if (batch.length === 0) break
+      lastId = batch[batch.length - 1].id
+      this.emitProgress({ currentFile: path.basename(batch[0].path) })
+      let res: { results: QualityResult[] }
+      try {
+        res = await this.engine.request('analyze_quality', { items: batch, workers: Math.min(3, this.workers) }, 300000) as typeof res
+      } catch (e) { throw new Error(`AI engine error: ${(e as Error).message}`) }
+      if (res.results.some((r) => r.models_missing)) {
+        this.log(project.id, 'warning', 'The eye-state model is not installed, so quality analysis was skipped. Install AI models in Settings → AI Engine and process again.')
+        return
+      }
+      if (res.results.every((r) => r.missing)) {
+        try { await access(project.sources[0].path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
+      }
+      failed += saveQualityResults(this.db, project.id, res.results).failed
+      for (const r of res.results.filter((x) => !x.ok).slice(0, 2)) this.log(project.id, 'warning', `Quality analysis failed for photo #${r.id}: ${r.error}`)
+      processed += batch.length
+      const rate = processed / Math.max(0.001, (Date.now() - t0) / 1000)
+      updateJob(this.db, c.jobId, { processed, failed, elapsedMs: elapsed() })
+      this.emitProgress({ processed, failed, ratePerSec: rate, elapsedMs: elapsed(), etaMs: processed >= 24 ? ((pending - processed) / rate) * 1000 : null, currentImageId: batch[batch.length - 1].id, currentFile: null })
+    }
+    this.log(project.id, 'success', `Measured quality for ${processed.toLocaleString('en-IN')} photo(s)${failed ? ` (${failed} could not be analysed)` : ''}.`)
   }
 
   /**

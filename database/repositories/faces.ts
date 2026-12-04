@@ -17,7 +17,7 @@ export function saveFaceResults(db: Db, projectId: number, results: FaceResult[]
   let ok = 0, failed = 0
   const del = db.prepare('DELETE FROM faces WHERE image_id = ?')
   const ins = db.prepare('INSERT INTO faces (image_id, project_id, x, y, w, h, confidence, size_px, roll, yaw, landmarks_json, embedding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-  const done = db.prepare("UPDATE images SET face_status = 'done', face_count = ?, image_embedding = ? WHERE id = ? AND project_id = ?")
+  const done = db.prepare("UPDATE images SET face_status = 'done', quality_status = 'pending', face_count = ?, image_embedding = ? WHERE id = ? AND project_id = ?")
   const fail = db.prepare("UPDATE images SET face_status = 'failed' WHERE id = ? AND project_id = ?")
   transaction(db, () => {
     for (const r of results) {

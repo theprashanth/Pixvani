@@ -93,3 +93,26 @@ Data: 320 random frontal faces (size ≥ 40 px, |yaw| ≤ 0.6, JPEG only) from t
 
 Operating points (MediaPipe blink score): ≥ 0.3 → recall 0.64, precision 0.89, 8/126 open eyes wrongly flagged; ≥ 0.4 → 0.52 / 0.93 / 4; ≥ 0.5 → 0.37 / 0.97 / 1.
 Most misses are downcast gazes that the blink score rates as open. Next: add `eyeLookDownLeft/Right` and head pitch as a second signal, and use the score as a soft quality penalty rather than a hard reject.
+
+### Decision and licence check (2026-12-04)
+- User confirmed MediaPipe Face Landmarker for eye state.
+- Licence verified in Google's own model cards (bundled in the Hugging Face repo): BlazeFace short-range, Face Mesh V2 and Blendshape V2 are each "LICENSED UNDER Apache License, Version 2.0".
+- Model cards list identity recognition and surveillance as out of scope. Pixvani uses only the eye, gaze and smile blendshapes of faces already detected; identity comes from SFace, not this model.
+- Pinned URL: `huggingface.co/litert-community/MediaPipe-FaceLandmarker` at revision cfb66f4. The file is byte-identical to Google's `float16/latest` file (SHA-256 64184e22…bc9ff).
+- Packaging note: the `mediapipe` 1.3.0 wheel depends on `opencv-contrib-python` and `matplotlib`. The venv therefore contains two OpenCV wheels of the same version (5.1.0.95). This works, but needs cleaning up before packaging (Phase 10).
+
+### Phase 5 measurements (engine `analyze_quality`)
+- **Per photo:**
+  - sharpness: Laplacian variance of the sharpest 10% of tiles on a 1000 px copy, so bokeh doesn't penalise a sharp subject.
+  - whole-frame sharpness.
+  - brightness, clipped highlights (≥ 250), crushed shadows (≤ 5).
+  - Immerkær noise σ.
+- **Per face**, from stored boxes (detection is not repeated):
+  - inner-face sharpness and brightness at 128 px, clipped fraction.
+  - MediaPipe on a 1.6× crop at 256 px: blink left/right, look-down, smile.
+- **Speed:** about 280 ms per photo warm on M4, mostly decoding.
+- **Real folder 10060220:**
+  - 316 photos measured in 1.1 min (4.9 photos/s); the 118 RAW twins were not measured.
+  - 2,810 faces measured; MediaPipe found eyes on 1,855 (66%). The rest are small, profile or blocked faces, which get no eye penalty.
+  - Spot-check of sharpness extremes: the top 6 are all the intricate mandapam décor (~5,100–5,400). The bottom 6 include an intentional red silhouette (25), a low-key portrait (569) and a well-focused groom portrait (575).
+  - **Conclusion: raw sharpness tracks scene detail, not focus quality.** It is only meaningful *relative to other shots in the same shot group*. Phase 5 scoring normalises each metric within the group and never uses absolute cut-offs. Low-key and silhouette shots must not be marked "dark" or "blurry" on absolute values.

@@ -18,3 +18,9 @@
 - New Moments layer above shot groups: consecutive photos of one scene (scene cosine ≥ 0.80, gaps ≤ 90 s, span ≤ 5 min), e.g. one ritual step. Migration 005, `moments.list` IPC, Moments view in Selections with colour-coded shot groups.
 - Shot groups still split on every change of main faces, so each new set of people joining the couple keeps its own group and best shot; moments only collect them for review.
 - Real folder 10060220: 43 moments covering 314 photos (largest 22, typically 5–7 shot groups each).
+
+### Phase 5 (in progress): quality measurements
+- MediaPipe Face Landmarker (Apache-2.0, pinned, SHA-verified) added to the model registry for eye state. It won the comparison with AUC 0.83 on 235 hand-labelled real faces.
+- New engine request `analyze_quality`: per-photo sharpness (sharpest tiles and whole frame), brightness, clipping and noise; per-face sharpness, exposure, blink, look-down and smile.
+- Migration 006 (`image_quality` table plus face metric columns) and a resumable "Quality metrics" processing stage between faces and grouping.
+- Scoring will compare shots only within their shot group. One closed eye in a group photo lowers its rank against its own alternatives and never removes a unique photo.

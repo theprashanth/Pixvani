@@ -17,7 +17,7 @@ TEST_MODELS = os.environ.get("PIXVANI_TEST_MODELS", os.path.expanduser("~/.cache
 class RegistryTests(unittest.TestCase):
     def test_registry_is_complete_and_pinned(self):
         reg = models.registry()
-        self.assertEqual({m["id"] for m in reg}, {"yunet-face-detector", "sface-face-embedding", "dinov2-small"})
+        self.assertEqual({m["id"] for m in reg}, {"yunet-face-detector", "sface-face-embedding", "dinov2-small", "mediapipe-face-landmarker"})
         for m in reg:
             self.assertRegex(m["sha256"], r"^[0-9a-f]{64}$")
             self.assertIn(m["license"], {"MIT", "Apache-2.0"})
