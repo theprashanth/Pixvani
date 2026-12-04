@@ -17,3 +17,54 @@ Candidates to evaluate before Phase 3/4 (licence must permit commercial use + re
 
 Runtime: ONNX Runtime with CoreML execution provider (verify per-op support), CPU fallback. No CUDA assumed.
 Every installed model will be recorded in `model_versions` with version, licence and SHA-256.
+
+## Phase 4 model comparison (measured 2026-12-04, MacBook M4 16 GB, Python 3.13, onnxruntime 1.32, OpenCV 5.1)
+
+**Test data:** no wedding photos were available. Measured on 110 public-domain / CC-BY(-SA) images from Wikimedia Commons, kept outside git: 28 crowd and group photos (Indian weddings, events) at 1600 px long side, and 100 photos from 5 per-person categories. Results on real wedding photos may differ; Phase 9 should repeat this on the user's own photos.
+Scripts (not in repo): `fetch.py` (licence-filtered download) and `bench.py` (detect / embed / speed / scene).
+
+### Face detection (28 group photos)
+No hand-labelled ground truth. A face counts as real when **both** the YuNet family and the SCRFD family found it (IoU > 0.3), which gives 669 faces, 338 of them under 32 px. This undercounts faces that only one family finds. In a visual check of the densest photo, plain YuNet missed many masked and small faces that SCRFD and tiled YuNet found.
+
+| Detector | Recall vs consensus | Recall, faces < 32 px | Detections only it found | ms/img CPU | Size | Licence |
+|---|---|---|---|---|---|---|
+| YuNet, full image, score 0.6 | 0.91 | 0.87 | 54 | 37 | 0.23 MB | **MIT** (OpenCV Zoo; the handoff said Apache, but it is MIT) |
+| YuNet, full + 2× upscaled 2×2 tiles, score 0.8 | 0.94 | 0.90 | 29 | 335 | 0.23 MB | MIT |
+| YuNet tiled, score 0.6 | 1.00* | 1.00* | 257 (many false positives) | 335 | | |
+| MediaPipe BlazeFace short-range | **0.005** | 0.00 | 1 | 4 | 0.23 MB | Apache-2.0 |
+| SCRFD-10G at 640 (InsightFace) | 0.76 | 0.54 | 20 | 842 | 17 MB | weights **non-commercial** |
+| SCRFD-10G at 1280 | 0.99 | 0.99 | 37 | 1414 | 17 MB | weights non-commercial |
+
+\* biased by the consensus rule. MediaPipe short-range is only for selfie-distance faces and is unusable for group photos.
+
+### Face embeddings (49 subject faces from 4 people, 301 same-person / 875 different-person pairs)
+Which face is the category's subject was picked with ArcFace (the face that recurs in at least 4 photos of the folder), so **ArcFace numbers are optimistic by construction** and are a reference only.
+
+| Model | AUC | Same-person mean / 5th pct | Different-person mean / 99th pct | Best threshold (accuracy) | TAR at FAR 1% / 0.1% | Size | Licence |
+|---|---|---|---|---|---|---|---|
+| **SFace** (128-D, cv2.FaceRecognizerSF) | 0.998 | 0.54 / 0.29 | 0.07 / 0.26 | 0.285 (98.4%) | 96.3% / 92.7% (thr 0.26 / 0.33) | 39 MB | Apache-2.0 |
+| ArcFace w600k_r50 (buffalo_l) | 1.000 | 0.54 / 0.35 | 0.00 / 0.12 | 0.175 (100%) | 100% / 100% | 174 MB | non-commercial |
+
+### Image (scene) embeddings (71 images; each image vs a cropped, shifted, brightness-changed copy of itself)
+| Model | AUC | Near-dup 5th pct | Different-image 99th pct / max | ms/img CPU | Size | Licence |
+|---|---|---|---|---|---|---|
+| **DINOv2 ViT-S/14** (ONNX, CLS token) | 0.99995 | 0.89 | 0.66 / 0.90 | 57 | 88 MB | Apache-2.0 |
+| OpenCLIP ViT-B/32 laion2b_s34b_b79k | 0.99988 | 0.89 | 0.68 / 0.91 | 51 (torch) | ~350 MB | MIT (code and weights) |
+The near-duplicates are synthetic, so this only shows that both separate edits from different photos. It says nothing yet about drifting bursts.
+
+### Speed and memory per inference (onnxruntime, 20 runs, median; separate processes)
+| Model | CPU ms | CoreML EP ms | Peak RSS CPU / CoreML |
+|---|---|---|---|
+| YuNet 640² | 6.5 | 2.7 | 144 / 122 MB |
+| SFace 112² | 9.0 | 18.2 | 206 / 281 MB |
+| SCRFD 640² | 58 | 70 | 243 / 558 MB |
+| ArcFace 112² | 52 | 3.9 | 441 / 1154 MB |
+| DINOv2-S 224² | 62 | 188 | 284 / 821 MB |
+For our models CoreML is slower or saves little, and uses more memory. **Use CPU.**
+
+### Decision (confirmed by the user, 2026-12-04)
+- Detection: **YuNet**, full image at 0.6 plus a 2×-upscaled tiled pass at 0.8, merged with NMS (~0.35 s/img CPU).
+- Face embedding: **SFace**. Same person at cosine ≥ 0.36 ("strong"), different person below 0.26 (1% FAR), uncertain in between.
+- Scene embedding: **DINOv2 ViT-S/14 ONNX** on CPU via onnxruntime (smaller than OpenCLIP, no torch).
+- Rejected: MediaPipe (fails on group photos), InsightFace SCRFD/ArcFace (non-commercial weights; better accuracy, kept as a reference only).
+- New engine dependency: `onnxruntime` (MIT, arm64 wheel for Python 3.13). Total model download ≈ 127 MB (0.23 + 39 + 88).
