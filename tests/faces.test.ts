@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findDuplicateGroups, type DupItem } from '../apps/desktop/electron/analysis/duplicates'
-import { assign, clusterPeople, compareFaces, type FaceVec } from '../apps/desktop/electron/analysis/faces'
+import { assign, clusterPeople, compareFaces, CROWD_LEAD_UNCERTAIN, type FaceVec } from '../apps/desktop/electron/analysis/faces'
 
 /*
  * Face embeddings here are synthetic but calibrated to the SFace measurements in AI_MODELS.md:
@@ -92,6 +92,22 @@ describe('face-set matching', () => {
     // Small groups stay strict (TC4 still holds below the crowd size)
     const small = crowd.slice(0, 5)
     expect(compareFaces(small.map((p, i) => face(p, i)), [...small.map((p, i) => face(p, i)), face(person(), 5)]).verdict).toBe('different')
+  })
+
+  it('reports how big the tolerated unmatched crowd faces are, so only a changed main person is uncertain', () => {
+    const crowd = Array.from({ length: 20 }, () => person())
+    const a = crowd.map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 }))
+    const b = crowd.slice(0, 18).map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 }))
+    // Two new guests at mid size (≈0.67 of the largest face): background drift, not uncertain.
+    const same = crowd.map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 }))
+    const mid = compareFaces(a, [...same, face(person(), 3, { y: 0.85, w: 0.04, h: 0.06, sizePx: 60 }), face(person(), 4, { y: 0.85, w: 0.04, h: 0.06, sizePx: 60 })])
+    expect(mid.crowd).toBe(true)
+    expect(mid.unmatchedLead).toBeGreaterThan(0.5)
+    expect(mid.unmatchedLead).toBeLessThan(CROWD_LEAD_UNCERTAIN)
+    // New people as big as the largest face: a main person may have changed.
+    const big = compareFaces(a, [...b, face(person(), 3, { y: 0.85 }), face(person(), 4, { y: 0.85 })])
+    expect(big.crowd).toBe(true)
+    expect(big.unmatchedLead).toBeGreaterThanOrEqual(CROWD_LEAD_UNCERTAIN)
   })
 
   it('clusters people anonymously without merging different people', () => {

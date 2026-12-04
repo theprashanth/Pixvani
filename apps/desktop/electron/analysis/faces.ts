@@ -19,6 +19,9 @@ export interface FaceVec {
 export const CROWD_FACES = 8
 /** Share of a crowd's significant faces that may be unmatched (out of frame, hidden) between two frames. */
 export const CROWD_TOLERANCE = 0.15
+/** A crowd match is only uncertain when an unmatched clear face is this big relative to the photo's largest face (a main person,
+ *  not a guest drifting at mid-size). From 10160220: below 0.8 the tolerated faces were background guests in every checked group. */
+export const CROWD_LEAD_UNCERTAIN = 0.8
 
 /** Eye distance / face width from the 5 YuNet landmarks (normalised to the image, so pass the image aspect). */
 export function eyeRatio(landmarks: number[], w: number, aspect: number): number {
@@ -111,6 +114,8 @@ export interface FaceEvidence {
   unmatched: number
   /** True when a crowd-sized share of unmatched faces was tolerated; the caller must then demand a strong scene match. */
   crowd?: boolean
+  /** Crowd only: size of the largest clear unmatched face relative to the largest face of its photo (0..1). */
+  unmatchedLead?: number
 }
 
 /**
@@ -157,8 +162,13 @@ export function compareFaces(A: FaceVec[] | null | undefined, B: FaceVec[] | nul
     const strongB = sb.filter((f) => !matchedB.has(B.indexOf(f)) && !weakFace(f)).length
     const strong = Math.max(strongA, strongB)
     const sigMatched = sa.filter((f) => matchedA.has(A.indexOf(f))).length
-    if (strong <= Math.floor(CROWD_TOLERANCE * people) && pairs.length >= 0.6 * Math.min(sa.length, sb.length) && sigMatched >= 0.7 * sa.length)
-      return { verdict: 'same', matched, meanSim, unmatched: unmatchedSig.length, crowd: true }
+    if (strong <= Math.floor(CROWD_TOLERANCE * people) && pairs.length >= 0.6 * Math.min(sa.length, sb.length) && sigMatched >= 0.7 * sa.length) {
+      const side = (f: FaceVec) => Math.sqrt(f.w * f.h)
+      const maxA = Math.max(...A.map(side)), maxB = Math.max(...B.map(side))
+      const lead = Math.max(0, ...sa.filter((f) => !matchedA.has(A.indexOf(f)) && !weakFace(f)).map((f) => side(f) / maxA),
+        ...sb.filter((f) => !matchedB.has(B.indexOf(f)) && !weakFace(f)).map((f) => side(f) / maxB))
+      return { verdict: 'same', matched, meanSim, unmatched: unmatchedSig.length, crowd: true, unmatchedLead: lead }
+    }
   }
   if (unmatchedSig.length === 1 && people >= 2 && pairs.length >= 1 && weakFace(unmatchedSig[0])) return { verdict: 'same', matched, meanSim, unmatched: 1 }
   if (pairs.length === 0 && posMatches === 0 && (sa.length === 0 || sb.length === 0) && people === 1) return { ...none, unmatched: 1 } // one person turned fully away: no evidence either way

@@ -15,7 +15,7 @@
  *    distance is accepted, so a drifting burst is not split. The same checks apply inside the
  *    complete-linkage step, so groups cannot chain across families or moments.
  */
-import { compareFaces, cosine, significant, SCENE_MIN, SCENE_STRONG, type FaceEvidence, type FaceVec } from './faces'
+import { compareFaces, cosine, significant, SCENE_MIN, SCENE_STRONG, CROWD_LEAD_UNCERTAIN, type FaceEvidence, type FaceVec } from './faces'
 
 export interface DupItem {
   id: number
@@ -276,7 +276,7 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
       if (ev.faces.verdict !== 'same') faceAware = false
       // Uncertain only when evidence is genuinely missing or a crowd tolerance was needed; a single
       // turned/occluded main face (already tolerated as weak) is normal in a burst.
-      if (ev.faces.crowd || (ev.faces.verdict === 'unknown' && (significant(c[i].faces ?? []).length || significant(c[j].faces ?? []).length))) faceUncertain = true
+      if ((ev.faces.crowd && (ev.faces.unmatchedLead ?? 1) >= CROWD_LEAD_UNCERTAIN) || (ev.faces.verdict === 'unknown' && (significant(c[i].faces ?? []).length || significant(c[j].faces ?? []).length))) faceUncertain = true
     }
     const analysed = c.every((x) => x.faces != null)
     let conf = 1 - maxPd / (tComplete + 1)
