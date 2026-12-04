@@ -59,7 +59,15 @@ if (cmd === 'export') {
     const p = r?.p && existsSync(r.p) ? r.p : local
     return p && existsSync(p) ? `data:image/jpeg;base64,${readFileSync(p).toString('base64')}` : ''
   }
-  const data = pairs.map((p) => ({ group: p.group, a: p.a, b: p.b, ta: thumb(p.a), tb: thumb(p.b) }))
+  // Full-resolution originals are loaded from disk by the page (file://, nothing copied); the main faces are
+  // shown enlarged underneath, because eyes cannot be judged on a 512 px thumbnail of a group shot.
+  const src = (id) => db.prepare('SELECT abs_path p FROM images WHERE id = ?').get(id)?.p
+  const mainFaces = (id) => {
+    const fs = db.prepare('SELECT x, y, w, h, size_px s FROM faces WHERE image_id = ? ORDER BY w * h DESC').all(id)
+    const max = Math.sqrt(fs[0] ? fs[0].w * fs[0].h : 0)
+    return fs.filter((f) => f.s >= 24 && Math.sqrt(f.w * f.h) >= 0.5 * max).slice(0, 6).map((f) => [f.x, f.y, f.w, f.h])
+  }
+  const data = pairs.map((p) => ({ group: p.group, a: p.a, b: p.b, ta: thumb(p.a), tb: thumb(p.b), fa: src(p.a), fb: src(p.b), ca: mainFaces(p.a), cb: mainFaces(p.b) }))
   writeFileSync(file, page(data))
   console.log(`Wrote ${pairs.length} pairs from ${perGroup.size} groups (${cands.length} candidates) → ${file}`)
 } else {
@@ -93,21 +101,25 @@ function page(data) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Which is better?</title><style>
 body{margin:0;font:15px system-ui;background:#111;color:#eee;display:flex;flex-direction:column;height:100vh}
 header{padding:10px 16px;display:flex;gap:16px;align-items:center}main{flex:1;display:flex;gap:8px;padding:0 8px;min-height:0}
-figure{flex:1;margin:0;display:flex;flex-direction:column;align-items:center;min-height:0;cursor:pointer}figure img{max-width:100%;max-height:100%;object-fit:contain;min-height:0}
-figcaption{padding:6px;color:#aaa}footer{padding:10px 16px;display:flex;gap:8px;justify-content:center}button{font:inherit;padding:6px 14px}
+figure{flex:1;margin:0;display:flex;flex-direction:column;align-items:center;min-height:0;cursor:pointer}figure img{max-width:100%;max-height:calc(100% - 170px);object-fit:contain;min-height:0}
+figcaption{padding:6px;color:#aaa}.faces{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;padding:4px}.faces canvas{height:150px;border-radius:4px;background:#222}footer{padding:10px 16px;display:flex;gap:8px;justify-content:center}button{font:inherit;padding:6px 14px}
 </style></head><body><header><b>Which photo would you keep?</b><span id="n"></span><span style="color:#888">1 = left · 2 = right · 0 = same · ← undo</span>
 <button id="dl" style="margin-left:auto">Download labels</button></header>
-<main><figure id="L"><img id="ia"><figcaption>1 · left</figcaption></figure><figure id="R"><img id="ib"><figcaption>2 · right</figcaption></figure></main>
+<main><figure id="L"><img id="ia"><div class="faces" id="xa"></div><figcaption>1 · left</figcaption></figure><figure id="R"><img id="ib"><div class="faces" id="xb"></div><figcaption>2 · right</figcaption></figure></main>
 <footer><button data-p="1">Left better</button><button data-p="0">Same / can't tell</button><button data-p="2">Right better</button></footer>
 <script>
-const D=${JSON.stringify(data)};let L=[];try{L=JSON.parse(localStorage.getItem('qp')||'[]')}catch{}
-const save=()=>{try{localStorage.setItem('qp',JSON.stringify(L))}catch{}}
+const D=${JSON.stringify(data)};const K='qp-faces';let L=[];try{L=JSON.parse(localStorage.getItem(K)||'[]')}catch{}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(L))}catch{}}
+const url=p=>p?'file://'+p.split('/').map(encodeURIComponent).join('/'):''
+function load(img,box,thumb,full,faces){img.src=thumb;box.innerHTML='';if(!full)return;const f=new Image();f.onload=()=>{img.src=f.src;
+ for(const[x,y,w,h]of faces){const pad=0.4,W=f.naturalWidth,H=f.naturalHeight,sx=Math.max(0,(x-w*pad)*W),sy=Math.max(0,(y-h*pad)*H),sw=Math.min(W-sx,w*(1+2*pad)*W),sh=Math.min(H-sy,h*(1+2*pad)*H);
+ const c=document.createElement('canvas');c.width=300;c.height=Math.round(300*sh/sw);c.getContext('2d').drawImage(f,sx,sy,sw,sh,0,0,c.width,c.height);box.appendChild(c)}};f.src=url(full)}
 function show(){const i=L.length;n.textContent=i<D.length?(i+1)+' / '+D.length:'Done: '+D.length+' labelled — download the labels';
- const d=D[i];ia.src=d?d.ta:'';ib.src=d?d.tb:''}
+ const d=D[i];if(!d){ia.src=ib.src='';xa.innerHTML=xb.innerHTML='';return}load(ia,xa,d.ta,d.fa,d.ca);load(ib,xb,d.tb,d.fb,d.cb)}
 function pick(p){if(L.length>=D.length)return;const d=D[L.length];L.push({group:d.group,a:d.a,b:d.b,pick:p});save();show()}
 document.onkeydown=e=>{if(e.key==='1')pick(1);else if(e.key==='2')pick(2);else if(e.key==='0')pick(0);else if(e.key==='ArrowLeft'){L.pop();save();show()}}
 L_=document.getElementById('L');L_.onclick=()=>pick(1);document.getElementById('R').onclick=()=>pick(2)
 document.querySelectorAll('footer button').forEach(b=>b.onclick=()=>pick(+b.dataset.p))
-dl.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(L,null,1)],{type:'application/json'}));a.download='labels.json';a.click()}
+dl.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(L,null,1)],{type:'application/json'}));a.download='labels-faces.json';a.click()}
 show()</script></body></html>`
 }
