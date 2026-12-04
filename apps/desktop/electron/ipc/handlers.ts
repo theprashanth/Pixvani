@@ -23,6 +23,7 @@ import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGro
 import { clearFacialData, faceStats, facesForImages, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
 import { listMoments, momentCount } from '../../../../database/repositories/moments'
+import { addReference, applyReferenceLabels, conflictingReference, listReferences, removeReference } from '../../../../database/repositories/references'
 import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
 
@@ -33,6 +34,8 @@ export interface HandlerContext {
   thumbsDir: string
   roots: AuthorizedRoots
   mediaDir: string
+  /** Face crops of reference photos: refs/<project>/<file>.jpg */
+  refsDir: string
   isTrustedSender: (e: IpcMainInvokeEvent) => boolean
   dbPath: string
   models: ModelManager
@@ -143,6 +146,7 @@ export function registerHandlers(ctx: HandlerContext) {
     if (ctx.processing.active()?.projectId === p.id) throw new Error('Pause or cancel processing before removing this project.')
     removeProject(db, p.id)
     await rm(path.join(ctx.thumbsDir, String(p.id)), { recursive: true, force: true })
+    await rm(path.join(ctx.refsDir, String(p.id)), { recursive: true, force: true })
     notify('info', `Project “${p.name}” removed from Pixvani`, 'Your original photographs were not touched.')
     return true as const
   })
@@ -260,12 +264,65 @@ export function registerHandlers(ctx: HandlerContext) {
     setPersonLabel(db, v.id.parse(cid), z.enum(['bride', 'groom', 'family', 'friend', 'relative']).nullable().parse(label))
     return true as const
   })
-  handle(IPC.facesClear, (id: unknown) => {
+  handle(IPC.facesClear, async (id: unknown) => {
     const pid = id == null ? undefined : v.id.parse(id)
     if (proc.active()) throw new Error('Wait for processing to finish or pause it first.')
     const deleted = clearFacialData(db, pid)
+    await rm(pid == null ? ctx.refsDir : path.join(ctx.refsDir, String(pid)), { recursive: true, force: true })
     notify('info', 'Facial data cleared', `${deleted.toLocaleString('en-IN')} face record(s) and all face/image embeddings were deleted. Groups are kept; run AI processing again to rebuild face-aware grouping.`)
     return { deleted }
+  })
+
+  // Reference photos: the user shows who the bride, groom and family are. Only paths chosen in Pixvani's own
+  // picker are accepted; the photos are only read, and a small face crop is kept for display.
+  const pickedRefs = new Set<string>()
+  const personLabel = z.enum(['bride', 'groom', 'family', 'friend', 'relative'])
+  handle(IPC.refsList, (id: unknown) => listReferences(db, v.id.parse(id)))
+  handle(IPC.refsPick, async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const opts = { title: 'Choose clear photos of this person', properties: ['openFile' as const, 'multiSelections' as const],
+      filters: [{ name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'tif', 'tiff', 'cr2', 'cr3', 'nef', 'arw', 'raf', 'dng', 'orf', 'rw2'] }] }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (res.canceled) return []
+    for (const f of res.filePaths) pickedRefs.add(f)
+    return res.filePaths
+  })
+  handle(IPC.refsAdd, async (pid: unknown, label: unknown, paths: unknown) => {
+    const projectId = v.id.parse(pid)
+    if (!getProject(db, projectId)) throw new Error('Project not found')
+    const lab = personLabel.parse(label)
+    const files = z.array(z.string()).min(1).max(20).parse(paths)
+    if (files.some((f) => !pickedRefs.has(f))) throw new Error('Choose reference photos with the picker.')
+    const dir = path.join(ctx.refsDir, String(projectId))
+    const failed: { name: string; error: string }[] = []
+    let added = 0
+    for (const [i, f] of files.entries()) {
+      const name = `${Date.now()}-${i}.jpg`
+      let r: { ok: boolean; embedding?: string; error?: string; models_missing?: boolean }
+      try {
+        r = await engine.request('reference_face', { path: f, crop_out: path.join(dir, name) }, 60000) as typeof r
+      } catch (e) { throw new Error(`AI engine error: ${(e as Error).message}`) }
+      if (r.models_missing) throw new Error('The face models are not installed. Install AI models in Settings → AI Engine first.')
+      if (!r.ok || !r.embedding) { failed.push({ name: path.basename(f), error: r.error ?? 'Could not read this photo.' }); continue }
+      const emb = new Uint8Array(Buffer.from(r.embedding, 'base64'))
+      const other = conflictingReference(db, projectId, lab, emb)
+      if (other) {
+        await rm(path.join(dir, name), { force: true })
+        failed.push({ name: path.basename(f), error: `The main face in this photo looks like the ${other} you already added. Choose a photo where the ${lab === 'family' ? 'family member' : lab} is the largest face.` })
+        continue
+      }
+      addReference(db, projectId, lab, path.basename(f), name, emb)
+      pickedRefs.delete(f)
+      added++
+    }
+    const matched = applyReferenceLabels(db, projectId)
+    return { added, failed, matched }
+  })
+  handle(IPC.refsRemove, async (id: unknown) => {
+    const r = removeReference(db, v.id.parse(id))
+    if (!r) throw new Error('Reference photo not found')
+    if (r.cropPath) await rm(path.join(ctx.refsDir, String(r.projectId), path.basename(r.cropPath)), { force: true })
+    return { matched: applyReferenceLabels(db, r.projectId) }
   })
 
   const cacheInfo = async () => {

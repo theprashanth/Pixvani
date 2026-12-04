@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace
 } from '../types'
 
 /**
@@ -94,6 +94,13 @@ export interface PixvaniApi {
     /** Deletes face boxes, embeddings and person clusters. All projects when projectId is omitted. */
     clear(projectId?: number): Promise<Result<{ deleted: number }>>
   }
+  references: {
+    list(projectId: number): Promise<Result<ReferenceFace[]>>
+    /** Native picker; the chosen paths are the only ones `add` accepts. */
+    pick(): Promise<Result<string[]>>
+    add(projectId: number, label: PersonLabel, paths: string[]): Promise<Result<ReferenceAddResult>>
+    remove(id: number): Promise<Result<{ matched: number }>>
+  }
   cache: {
     info(): Promise<Result<CacheInfo>>
     clearThumbnails(): Promise<Result<CacheInfo>>
@@ -154,6 +161,10 @@ export const IPC = {
   facesPeople: 'faces:people',
   facesSetLabel: 'faces:setLabel',
   facesClear: 'faces:clear',
+  refsList: 'refs:list',
+  refsPick: 'refs:pick',
+  refsAdd: 'refs:add',
+  refsRemove: 'refs:remove',
   engineModels: 'engine:models',
   engineInstallModels: 'engine:installModels',
   engineInstallProgress: 'engine:installProgress',

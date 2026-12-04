@@ -77,6 +77,12 @@ const api: PixvaniApi = {
     setLabel: (c, l) => invoke(IPC.facesSetLabel, c, l),
     clear: (id) => invoke(IPC.facesClear, id)
   },
+  references: {
+    list: (id) => invoke(IPC.refsList, id),
+    pick: () => invoke(IPC.refsPick),
+    add: (id, label, paths) => invoke(IPC.refsAdd, id, label, paths),
+    remove: (id) => invoke(IPC.refsRemove, id)
+  },
   cache: {
     info: () => invoke(IPC.cacheInfo),
     clearThumbnails: () => invoke(IPC.cacheClearThumbs)

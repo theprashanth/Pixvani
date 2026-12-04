@@ -51,6 +51,13 @@ def handle(msg: dict) -> tuple[str, bool]:
         from pixvani_engine.faces.analyze import analyze_batch
 
         return ok(msg["id"], typ, {"results": analyze_batch(items, int(msg["payload"].get("workers", 3)))}), False
+    if typ == "reference_face":
+        p = msg["payload"]
+        if not isinstance(p.get("path"), str) or not isinstance(p.get("crop_out"), str):
+            return err(msg["id"], typ, "payload needs path:str and crop_out:str"), False
+        from pixvani_engine.faces.analyze import reference_face
+
+        return ok(msg["id"], typ, reference_face(p["path"], p["crop_out"])), False
     if typ == "analyze_quality":
         items = msg["payload"].get("items")
         if not isinstance(items, list) or len(items) > 64 or not all(

@@ -37,12 +37,12 @@ export function saveFaceResults(db: Db, projectId: number, results: FaceResult[]
  * Rebuilds anonymous person clusters for a project. User labels survive: a new cluster inherits the
  * label of the old labelled cluster most of its faces belonged to.
  */
-type ClusterRow = { id: number; image_id: number; embedding: Uint8Array; size_px: number; confidence: number; yaw: number | null; roll: number | null; w: number; landmarks_json: string; width: number | null; height: number | null; cluster_id: number | null; label: string | null }
+type ClusterRow = { id: number; image_id: number; embedding: Uint8Array; size_px: number; confidence: number; yaw: number | null; roll: number | null; w: number; landmarks_json: string; width: number | null; height: number | null; cluster_id: number | null; label: string | null; label_source: string | null }
 export type ClusterInput = Parameters<typeof clusterPeople>[0]
 
 /** Reads a project's faces for person clustering (DB side; clustering itself may run in a worker). */
 export function loadClusterInput(db: Db, projectId: number): { rows: ClusterRow[]; input: ClusterInput } {
-  const rows = db.prepare(`SELECT f.id, f.image_id, f.embedding, f.size_px, f.confidence, f.yaw, f.roll, f.w, f.landmarks_json, i.width, i.height, f.cluster_id, c.label
+  const rows = db.prepare(`SELECT f.id, f.image_id, f.embedding, f.size_px, f.confidence, f.yaw, f.roll, f.w, f.landmarks_json, i.width, i.height, f.cluster_id, c.label, c.label_source
       FROM faces f JOIN images i ON i.id = f.image_id LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.project_id = ? ORDER BY f.id`)
     .all(projectId) as ClusterRow[]
   return {
@@ -66,17 +66,18 @@ export function writePersonClusters(db: Db, projectId: number, faces: ClusterRow
     db.prepare('DELETE FROM person_clusters WHERE project_id = ?').run(projectId)
     const byCluster = new Map<number, number[]>()
     assignment.forEach((k, i) => { if (k >= 0) (byCluster.get(k) ?? byCluster.set(k, []).get(k)!).push(i) })
-    const ins = db.prepare('INSERT INTO person_clusters (project_id, label, face_count, cover_face_id) VALUES (?, ?, ?, ?)')
+    const ins = db.prepare('INSERT INTO person_clusters (project_id, label, label_source, face_count, cover_face_id) VALUES (?, ?, ?, ?, ?)')
     const set = db.prepare('UPDATE faces SET cluster_id = ? WHERE id = ?')
     let n = 0
     for (const idx of byCluster.values()) {
       if (idx.length < 2) continue // a person seen once is not a cluster
       const votes = new Map<string, number>()
-      for (const i of idx) if (faces[i].label) votes.set(faces[i].label!, (votes.get(faces[i].label!) ?? 0) + 1)
+      // Only the user's own labels carry over; reference labels are re-derived after clustering (applyReferenceLabels).
+      for (const i of idx) if (faces[i].label && faces[i].label_source !== 'reference') votes.set(faces[i].label!, (votes.get(faces[i].label!) ?? 0) + 1)
       const top = [...votes].sort((a, b) => b[1] - a[1])[0]
       const label = top && top[1] * 2 > idx.length ? top[0] : null
       const cover = idx.reduce((b, i) => (faces[i].size_px > faces[b].size_px ? i : b), idx[0])
-      const cid = Number(ins.run(projectId, label, idx.length, faces[cover].id).lastInsertRowid)
+      const cid = Number(ins.run(projectId, label, label ? 'user' : null, idx.length, faces[cover].id).lastInsertRowid)
       for (const i of idx) set.run(cid, faces[i].id)
       n++
     }
@@ -95,14 +96,15 @@ export function facesForImages(db: Db, imageIds: number[]): Record<number, FaceB
 }
 
 export function listPeople(db: Db, projectId: number) {
-  return db.prepare(`SELECT c.id, c.label, c.face_count faceCount, f.image_id coverImageId, f.x, f.y, f.w, f.h,
+  return db.prepare(`SELECT c.id, c.label, c.label_source labelSource, c.face_count faceCount, f.image_id coverImageId, f.x, f.y, f.w, f.h,
       (SELECT COUNT(DISTINCT image_id) FROM faces WHERE cluster_id = c.id) photoCount
     FROM person_clusters c LEFT JOIN faces f ON f.id = c.cover_face_id WHERE c.project_id = ? ORDER BY c.face_count DESC, c.id`).all(projectId) as unknown as
-    { id: number; label: PersonLabel | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }[]
+    { id: number; label: PersonLabel | null; labelSource: 'user' | 'reference' | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }[]
 }
 
 export function setPersonLabel(db: Db, clusterId: number, label: PersonLabel | null) {
-  db.prepare('UPDATE person_clusters SET label = ? WHERE id = ?').run(label, clusterId)
+  // 'user' even when cleared: the user's "nobody" is not overridden by a reference match.
+  db.prepare("UPDATE person_clusters SET label = ?, label_source = 'user' WHERE id = ?").run(label, clusterId)
 }
 
 export function faceStats(db: Db, projectId: number) {
@@ -112,7 +114,7 @@ export function faceStats(db: Db, projectId: number) {
   return { analysed: r.analysed ?? 0, pending: r.pending ?? 0, failed: r.failed ?? 0, faces: r.faces, people }
 }
 
-/** Deletes all face boxes, face embeddings, image embeddings and person clusters (one project, or every project). */
+/** Deletes all face boxes, face embeddings, image embeddings, person clusters and reference faces (one project, or every project). */
 export function clearFacialData(db: Db, projectId?: number): number {
   return transaction(db, () => {
     const where = projectId == null ? '' : ' WHERE project_id = ?'
@@ -120,6 +122,7 @@ export function clearFacialData(db: Db, projectId?: number): number {
     const n = (db.prepare(`SELECT COUNT(*) n FROM faces${where}`).get(...args) as { n: number }).n
     db.prepare(`DELETE FROM faces${where}`).run(...args)
     db.prepare(`DELETE FROM person_clusters${where}`).run(...args)
+    db.prepare(`DELETE FROM reference_faces${where}`).run(...args) // reference embeddings are facial data too
     db.prepare(`UPDATE images SET face_status = 'pending', face_count = NULL, image_embedding = NULL${where}`).run(...args)
     return n
   })

@@ -75,13 +75,15 @@ app.whenReady().then(async () => {
   db = openDatabase(dbPath)
 
   const thumbsDir = path.join(userData, 'thumbs')
-  // Serves only Pixvani's own cache files: pixvani-media://local/<file> (media) and pixvani-media://thumb/<project>/<image>.jpg.
+  const refsDir = path.join(userData, 'refs')
+  // Serves only Pixvani's own cache files: pixvani-media://local/<file> (media) and pixvani-media://thumb/<project>/<image>.jpg and pixvani-media://ref/<project>/<crop>.jpg.
   protocol.handle(MEDIA_SCHEME, (req) => {
     const u = new URL(req.url)
     const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean)
     let file: string | null = null
     if (u.host === 'local' && parts.length === 1) file = path.join(mediaDir, path.basename(parts[0]))
     if (u.host === 'thumb' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+\.jpg$/.test(parts[1])) file = path.join(thumbsDir, parts[0], parts[1])
+    if (u.host === 'ref' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^[\d-]+\.jpg$/.test(parts[1])) file = path.join(refsDir, parts[0], parts[1])
     if (!file || !isWithin(file, path.dirname(file))) return new Response('Forbidden', { status: 403 })
     return net.fetch(pathToFileURL(file).toString())
   })
@@ -109,7 +111,7 @@ app.whenReady().then(async () => {
 
   const roots = new AuthorizedRoots()
   const isTrustedSender = (e: IpcMainInvokeEvent) => !!e.senderFrame && isTrustedUrl(e.senderFrame.url)
-  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, isTrustedSender, dbPath, models })
+  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, refsDir, isTrustedSender, dbPath, models })
 
   processing.on('finished', (pid: number, outcome: string) => {
     const p = getProject(db!, pid)

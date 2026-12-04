@@ -28,6 +28,7 @@ ANALYSIS_SIDE = 1600
 FULL_THRESHOLD = 0.6
 TILE_THRESHOLD = 0.8
 MIN_FACE_PX = 12
+REF_SECOND_FACE = 0.7  # reference photos: refuse when a second face is at least this size relative to the largest
 
 _local = threading.local()
 _dino_lock = threading.Lock()
@@ -182,3 +183,45 @@ def analyze_batch(items: list[dict[str, Any]], workers: int = 3) -> list[dict[st
         _pool = ThreadPoolExecutor(max_workers=workers)
     cv2.setNumThreads(2)
     return list(_pool.map(analyze_one, items))
+
+
+def reference_face(path: str, crop_out: str, crop_side: int = 256) -> dict[str, Any]:
+    """A user-supplied reference photo of one person (bride, groom, family): the largest face's SFace embedding.
+
+    The source is only read. A square face crop (JPEG, crop_side px) is written to crop_out for display; crop_out must
+    be inside the app's data folder (checked by the caller).
+    """
+    out: dict[str, Any] = {"ok": False}
+    try:
+        det, rec = _thread_models()
+        im = load_oriented(path)
+        faces = detect(det, im)
+        if not faces:
+            out["error"] = "No face found in this photo. Choose a photo where the face is clear and facing the camera."
+            out["no_face"] = True
+            return out
+        faces.sort(key=lambda f: -float(f[2] * f[3]))
+        r = faces[0]
+        # Another face nearly as large: we cannot tell which person the user means, so ask for a clearer photo.
+        if len(faces) > 1 and float(min(faces[1][2], faces[1][3])) >= REF_SECOND_FACE * float(min(r[2], r[3])):
+            out["error"] = "This photo shows more than one person clearly. Choose a photo where only this person's face is large and clear."
+            out["ambiguous"] = True
+            return out
+        feat = rec.feature(rec.alignCrop(im, r)).ravel()
+        feat = feat / (np.linalg.norm(feat) + 1e-9)
+        H, W = im.shape[:2]
+        cx, cy, s = float(r[0] + r[2] / 2), float(r[1] + r[3] / 2), float(max(r[2], r[3])) * 1.6
+        x0, y0, x1, y1 = int(max(0, cx - s / 2)), int(max(0, cy - s / 2)), int(min(W, cx + s / 2)), int(min(H, cy + s / 2))
+        crop = cv2.resize(im[y0:y1, x0:x1], (crop_side, crop_side), interpolation=cv2.INTER_AREA)
+        os.makedirs(os.path.dirname(crop_out), exist_ok=True)
+        cv2.imwrite(crop_out, crop, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        out.update({"ok": True, "embedding": b64(feat), "faces": len(faces), "size_px": round(float(min(r[2], r[3])), 1), "score": round(float(r[14]), 4)})
+    except ModelsMissing as exc:
+        out["error"] = str(exc)
+        out["models_missing"] = True
+    except FileNotFoundError as exc:
+        out["error"] = f"file not found: {exc.filename}"
+        out["missing"] = True
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = (str(exc) or exc.__class__.__name__)[:300]
+    return out

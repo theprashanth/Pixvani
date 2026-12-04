@@ -2,6 +2,7 @@ import { Ban, Check, Clock, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
+import { WhoIsWho } from '../components/WhoIsWho'
 import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -159,10 +160,10 @@ export function Selections() {
                 <p className="text-[12px] text-fg-2 mt-1">{formatCount(faceSummary.faces)} faces in {formatCount(faceSummary.analysed)} photos · {formatCount(people.length)} recurring people{faceSummary.pending > 0 && <span className="text-warning"> · {formatCount(faceSummary.pending)} not analysed</span>}</p>
                 <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-[220px] overflow-auto">
                   {people.slice(0, 40).map((p) => (
-                    <div key={p.id} className="flex flex-col items-center gap-0.5" title={`Seen in ${p.photoCount} photo(s)`}>
+                    <div key={p.id} className="flex flex-col items-center gap-0.5" title={`Seen in ${p.photoCount} photo(s)${p.labelSource === 'reference' ? ' · matched to your reference photos' : ''}`}>
                       {p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} /> : <div className="size-11 rounded-full bg-bg" />}
-                      <select aria-label="Optional label" className="w-full text-[9px] bg-transparent text-fg-2 text-center" value={p.label ?? ''} disabled={locked}
-                        onChange={async (e) => { const l = (e.target.value || null) as PersonLabel | null; try { await call(px.faces.setLabel(p.id, l)); setPeople((ps) => ps.map((x) => (x.id === p.id ? { ...x, label: l } : x))) } catch (err) { toast('error', (err as Error).message) } }}>
+                      <select aria-label="Optional label" className={cx('w-full text-[9px] bg-transparent text-center', p.labelSource === 'reference' ? 'text-primary' : 'text-fg-2')} value={p.label ?? ''} disabled={locked}
+                        onChange={async (e) => { const l = (e.target.value || null) as PersonLabel | null; try { await call(px.faces.setLabel(p.id, l)); setPeople((ps) => ps.map((x) => (x.id === p.id ? { ...x, label: l, labelSource: 'user' } : x))) } catch (err) { toast('error', (err as Error).message) } }}>
                         <option value="">{p.photoCount}×</option>
                         {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
                       </select>
@@ -171,6 +172,9 @@ export function Selections() {
                 </div>
               </>
             )}
+            <div className="text-[12px] font-semibold mt-3 mb-1">Who's who</div>
+            <p className="text-[11px] text-muted mb-1.5">Reference photos label matching people (blue). Your own labels always win.</p>
+            <WhoIsWho projectId={projectId} disabled={locked} onChanged={() => void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined)} />
             <label className="flex items-center gap-2 text-[12px] mt-3"><input type="checkbox" checked={showFaces} onChange={(e) => setShowFaces(e.target.checked)} />Show face boxes</label>
             <button className="text-[11px] text-muted hover:text-error mt-2 underline" disabled={locked} onClick={() => setClearFaces(true)}>Clear facial data for this project</button>
           </Card>

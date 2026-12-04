@@ -66,6 +66,18 @@ class AnalyzeTests(unittest.TestCase):
             self.assertAlmostEqual(float(np.linalg.norm(emb)), 1.0, places=3)
             self.assertEqual(open(p, "rb").read(), before)  # source untouched
 
+    def test_reference_photo_without_a_face_is_refused_and_writes_nothing(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as d:
+            p, crop = os.path.join(d, "sky.jpg"), os.path.join(d, "refs", "1.jpg")
+            Image.new("RGB", (1200, 800), (90, 140, 210)).save(p)
+            r = analyze.reference_face(p, crop)
+            self.assertFalse(r["ok"])
+            self.assertTrue(r.get("no_face"))
+            self.assertFalse(os.path.exists(crop))
+            self.assertTrue(analyze.reference_face("/nonexistent/x.jpg", crop).get("missing"))
+
     def test_missing_file_is_reported(self):
         r = analyze.analyze_batch([{"id": 2, "path": "/nonexistent/x.jpg"}], 1)[0]
         self.assertFalse(r["ok"])

@@ -41,3 +41,4 @@
 - Settings: 'Group photos' preset and weights shown as percentages.
 - Ritual exception removed again (user decision): looking down counts as closed eyes everywhere.
 - Partly covered faces (low detection confidence) lower a shot's rank against its group; slider renamed "Faces visible & facing camera".
+- Reference photos ("Who's who"): optional photos of the bride, groom and family label matching people automatically (migration 008, engine `reference_face`, `references.*` IPC, card in the New Project wizard and the People panel). User labels always win. Ambiguous photos (two large faces, or a face already added under another role) are refused.

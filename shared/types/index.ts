@@ -238,7 +238,12 @@ export type PersonLabel = 'bride' | 'groom' | 'family' | 'friend' | 'relative'
 /** A detected face. Coordinates are normalised (0–1) in the orientation-corrected photo. */
 export interface FaceBox { id: number; x: number; y: number; w: number; h: number; confidence: number; sizePx: number; clusterId: number | null; label: PersonLabel | null }
 
-export interface PersonCluster { id: number; label: PersonLabel | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }
+/** A reference photo the user supplied for a role; matchedPeople = person clusters currently labelled from it. */
+/** A user-supplied photo of a known person (bride, groom, family). cropPath is a file name under the app's refs/<project>/ folder. */
+export interface ReferenceFace { id: number; label: PersonLabel; sourceName: string | null; cropPath: string | null; matchedPeople: number }
+export interface ReferenceAddResult { added: number; failed: { name: string; error: string }[]; matched: number }
+/** labelSource: 'user' (set in the People panel, always wins) or 'reference' (matched to a reference photo). */
+export interface PersonCluster { id: number; label: PersonLabel | null; labelSource: 'user' | 'reference' | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }
 
 export interface FaceSummary { analysed: number; pending: number; failed: number; faces: number; people: number }
 

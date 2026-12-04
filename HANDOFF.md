@@ -13,6 +13,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
      - People panel, merge and split, RAW twins, bursts.
      - **Moments** layer: time + scene, e.g. one ritual step.
 - **Phase 5 (quality) is mostly done.** Measured against the roadmap and ARCHITECTURE.md plan, still open: composition (motion blur checked: none found, no metric; see AI_MODELS.md), PROGRESS.md Phase 5 section, roadmap tick. Done:
+  - **Reference photos ("Who's who")**: wizard + People panel; matched clusters get bride/groom/family labels (threshold 0.5, checked by eye across both folders; see AI_MODELS.md). Code: `analysis/references.ts`, `database/repositories/references.ts`, migration 008, engine `reference_face`, `references.*` IPC, `components/WhoIsWho.tsx`. Crops live in `<userData>/refs/<project>/`, served as `pixvani-media://ref/...`; removed with the project or Clear facial data.
   - Eye-state model compared on 235 hand-labelled real faces: MediaPipe Face Landmarker AUC 0.83. User approved it; Apache-2.0, confirmed in Google's model cards.
   - Engine `analyze_quality` and the "Quality metrics" processing stage. Migration 006 stores per-photo and per-face measurements.
   - Relative scoring in `apps/desktop/electron/analysis/quality.ts`: within a shot group only, couple counts 3×, background faces ignored, eye penalty relative to the group's best shot.
@@ -48,7 +49,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
 npm install
 npm run engine:setup        # engine/.venv (numpy, opencv, pillow, rawpy, pillow-heif, onnxruntime, mediapipe)
 npm run dev                 # or: npm run build && npm start
-npm test                    # 71 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
+npm test                    # 74 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
 npm run test:engine         # 23 Python tests
 npm run typecheck
 ```

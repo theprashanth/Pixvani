@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { DEFAULT_SELECTION_PREFERENCES, EVENT_TYPES, SELECTION_MODES } from '@shared/constants'
 import type { DestinationValidation, EventType, FolderScanSummary, SelectionMode, SelectionPreferences } from '@shared/types'
 import { Header } from '../components/Header'
+import { WhoIsWho, type PendingRefs } from '../components/WhoIsWho'
 import { Button, Card, Toggle, inputCls } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -28,6 +29,7 @@ export function NewProject() {
   const [notes, setNotes] = useState('')
   const [sources, setSources] = useState<SourceEntry[]>([])
   const [dest, setDest] = useState<string | null>(null)
+  const [refs, setRefs] = useState<PendingRefs>({})
   const [destCheck, setDestCheck] = useState<DestinationValidation | null>(null)
   const [mode, setMode] = useState<SelectionMode>(prefs?.defaultSelectionMode ?? 'strict')
   const [selPrefs, setSelPrefs] = useState<SelectionPreferences>({ ...DEFAULT_SELECTION_PREFERENCES })
@@ -86,6 +88,13 @@ export function NewProject() {
         sources: sources.map((s) => ({ path: s.path, recursive: s.recursive })), destinationPath: dest!, selectionMode: mode, preferences: selPrefs
       }))
       await refreshProjects()
+      for (const [label, paths] of Object.entries(refs) as [keyof PendingRefs, string[]][]) {
+        if (!paths.length) continue
+        try {
+          const r = await call(api().references.add(p.id, label, paths))
+          for (const f of r.failed) toast('warning', `${f.name}: ${f.error}`)
+        } catch (e) { toast('warning', `Reference photos were not added: ${(e as Error).message}`) }
+      }
       try { await call(api().processing.start(p.id)) } catch (e) { toast('warning', `Project created, but scanning could not start: ${(e as Error).message}`) }
       navigate('processing', { projectId: p.id })
     } catch (e) {
@@ -205,6 +214,9 @@ export function NewProject() {
                 <Toggle key={k} checked={selPrefs[k]} label={PREF_LABELS[k]} onChange={(v) => setSelPrefs((p) => ({ ...p, [k]: v }))} />
               ))}
             </div>
+            <h3 className="text-[15px] font-semibold mt-6 mb-1">Who's who <span className="text-[12px] font-normal text-muted">(optional)</span></h3>
+            <p className="text-[12px] text-fg-2 mb-2">Add a few clear photos of the bride, groom and close family. Pixvani recognises them in this project, so their eyes and faces count most when picking the best shot. You can also do this later in Selections → People.</p>
+            <WhoIsWho pending={refs} onPending={setRefs} />
             <div className="mt-6 rounded-xl bg-bg border border-line p-4 text-[13px] grid grid-cols-2 gap-y-1.5">
               <span className="text-fg-2">Project</span><span className="font-medium">{name} · {eventType}</span>
               <span className="text-fg-2">Photos found</span><span className="font-medium">{formatCount(totals.count)} ({formatBytes(totals.bytes)}) in {sources.length} folder(s)</span>

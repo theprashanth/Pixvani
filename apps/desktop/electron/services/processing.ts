@@ -17,6 +17,7 @@ import { getPreferences } from '../../../../database/repositories/preferences'
 import { loadMomentItems, replaceMoments } from '../../../../database/repositories/moments'
 import { qualityBatch, saveQualityResults, type QualityResult } from '../../../../database/repositories/quality'
 import { loadClusterInput, saveFaceResults, writePersonClusters, type FaceResult } from '../../../../database/repositories/faces'
+import { applyReferenceLabels } from '../../../../database/repositories/references'
 
 /** Minimal engine surface used here (lets tests substitute a fake). */
 export interface EngineLike { request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown> }
@@ -452,6 +453,8 @@ export class ProcessingManager extends EventEmitter {
     const ci = loadClusterInput(this.db, projectId)
     const people = writePersonClusters(this.db, projectId, ci.rows, await this.runner.cluster(ci.input))
     if (people) this.log(projectId, 'info', `${people.toLocaleString('en-IN')} recurring (anonymous) people identified in this project.`)
+    const labelled = applyReferenceLabels(this.db, projectId)
+    if (labelled) this.log(projectId, 'info', `${labelled} ${labelled === 1 ? 'person' : 'people'} matched to your reference photos (bride, groom, family).`)
     const items = loadDupItems(this.db, projectId)
     const groups = await this.runner.group(items, sensitivity)
     replaceAutoGroups(this.db, projectId, groups)
