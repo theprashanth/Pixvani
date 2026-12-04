@@ -15,7 +15,7 @@
     "bench": "node --expose-gc scripts/benchmark.mjs",
     "test:engine": "engine/.venv/bin/python -m unittest discover -s engine/tests -v",
     "engine:setup": "bash scripts/setup-engine.sh",
-    "package": "npm run build && node scripts/gen-notices.mjs && electron-builder --mac --arm64",
+    "package": "npm run build && node scripts/gen-notices.mjs && electron-builder --mac --arm64 && node scripts/clean-release.mjs",
     "engine:runtime": "bash scripts/build-engine-runtime.sh"
   },
   "license": "UNLICENSED",

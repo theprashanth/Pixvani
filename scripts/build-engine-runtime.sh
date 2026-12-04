@@ -25,6 +25,10 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 tar -xzf "$CACHE/$FILE" -C "$OUT"   # → $OUT/python
 PY="$OUT/python/bin/python3"
 "$PY" -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: -r "$ROOT/engine/requirements.txt"
+# mediapipe pulls in opencv-contrib-python; both wheels write cv2/. Keep only the headless build (no GUI/Qt libs).
+"$PY" -m pip uninstall -y -q opencv-contrib-python opencv-python 2>/dev/null || true
+"$PY" -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: --no-deps --force-reinstall \
+  "opencv-python-headless==$("$PY" -c 'import importlib.metadata as m; print(m.version("opencv-python-headless"))')"
 
 # Trim: never used by the app (tests, build tools, IDLE/Tk, pip itself, caches).
 SP="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
@@ -35,5 +39,6 @@ find "$SP" -path '*/tests' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
 # Licence gate: no GPL library may ship (see docs/LICENCES.md).
 if find "$OUT/python" -iname '*x265*' | grep -q .; then echo "GPL x265 found in the runtime" >&2; exit 1; fi
+if "$PY" -m pip list 2>/dev/null | grep -qi '^opencv-\(contrib-\)\?python '; then echo "Extra OpenCV wheel in the runtime" >&2; exit 1; fi
 "$PY" -c "import cv2, numpy, PIL, rawpy, onnxruntime, mediapipe; print('engine runtime OK', cv2.__version__, numpy.__version__)"
 du -sh "$OUT/python"

@@ -30,8 +30,7 @@ mac:
   target:
     - target: dmg
       arch: [arm64]
-    - target: zip
-      arch: [arm64]
+  icon: build-config/icon.png
   category: public.app-category.photography
   hardenedRuntime: true
   gatekeeperAssess: false
@@ -45,3 +44,5 @@ mac:
     NSHumanReadableCopyright: Copyright © 2026 Pixvani
 dmg:
   title: Pixvani
+  # No auto-update: skip the .blockmap.
+  writeUpdateInfo: false

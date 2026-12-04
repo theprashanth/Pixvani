@@ -1,5 +1,5 @@
-import { HardDrive, Lock, ShieldCheck, Sparkles } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { FileText, HardDrive, Lock, ShieldCheck, Sparkles } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Header } from '../components/Header'
 import { Card } from '../components/ui'
 
@@ -13,6 +13,13 @@ function Item({ icon, title, children }: { icon: ReactNode; title: string; child
 }
 
 export function Help() {
+  const [legalError, setLegalError] = useState<string | null>(null)
+  const LegalButton = ({ which, children }: { which: 'notices' | 'licences'; children: ReactNode }) => (
+    <button type="button" className="px-3 py-1.5 rounded-lg border border-line bg-bg text-[13px] hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary"
+      onClick={async () => { setLegalError(null); const r = await window.pixvani.app.openLegal(which); if (!r.ok) setLegalError(r.error) }}>
+      {children}
+    </button>
+  )
   return (
     <div className="animate-page pb-8">
       <Header title="Help & Support" subtitle="How Pixvani keeps your memories safe" />
@@ -40,6 +47,15 @@ export function Help() {
           ))}
         </div>
         <p className="text-[12px] text-muted mt-3">In Selections → All photos. Nothing is ever deleted; leaving a photo out only excludes it from the selection.</p>
+      </Card>
+      <Card className="p-5 mt-4">
+        <h3 className="text-[15px] font-semibold mb-2 flex items-center gap-2"><FileText className="size-4" aria-hidden="true" />Licences &amp; open-source notices</h3>
+        <p className="text-[13px] text-fg-2 mb-3">Pixvani is built with open-source software and AI models under commercial-friendly licences.</p>
+        <div className="flex flex-wrap gap-2">
+          <LegalButton which="notices">Third-party notices</LegalButton>
+          <LegalButton which="licences">Licence review</LegalButton>
+        </div>
+        {legalError && <p role="alert" className="text-[12px] text-error mt-2">{legalError}</p>}
       </Card>
     </div>
   )

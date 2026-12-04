@@ -12,6 +12,8 @@ import type {
 export interface PixvaniApi {
   app: {
     info(): Promise<Result<AppInfo>>
+    /** Opens the bundled licence review or third-party notices in the default viewer. */
+    openLegal(which: 'notices' | 'licences'): Promise<Result<true>>
   }
   preferences: {
     get(): Promise<Result<AppPreferences>>
@@ -137,6 +139,7 @@ export interface PixvaniApi {
 
 export const IPC = {
   appInfo: 'app:info',
+  appOpenLegal: 'app:openLegal',
   prefsGet: 'prefs:get',
   prefsSet: 'prefs:set',
   prefsChooseHero: 'prefs:chooseHero',

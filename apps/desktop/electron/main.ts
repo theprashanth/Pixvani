@@ -72,7 +72,16 @@ function createWindow() {
   return win
 }
 
+// One window, one database: a second launch focuses the running app instead of opening the database twice.
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
+app.on('second-instance', () => {
+  const w = BrowserWindow.getAllWindows()[0]
+  if (w) { if (w.isMinimized()) w.restore(); w.focus() }
+})
+
 app.whenReady().then(async () => {
+  if (!gotLock) return
   const userData = app.getPath('userData')
   mkdirSync(userData, { recursive: true })
   const mediaDir = path.join(userData, 'media')

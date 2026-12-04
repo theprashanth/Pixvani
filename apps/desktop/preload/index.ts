@@ -10,7 +10,7 @@ const listen = <T>(ch: string, cb: (v: T) => void) => {
 
 // Narrow, typed bridge. No generic invoke/send is exposed to page scripts.
 const api: PixvaniApi = {
-  app: { info: () => invoke(IPC.appInfo) },
+  app: { info: () => invoke(IPC.appInfo), openLegal: (which) => invoke(IPC.appOpenLegal, which) },
   preferences: {
     get: () => invoke(IPC.prefsGet),
     set: (patch) => invoke(IPC.prefsSet, patch),

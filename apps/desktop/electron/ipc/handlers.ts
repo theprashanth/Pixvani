@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { copyFile, mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { existsSync } from 'node:fs'
 import { z } from 'zod'
 import { IPC } from '@shared/contracts/ipc'
 import type { AppNotification, Result } from '@shared/types'
@@ -91,6 +92,19 @@ export function registerHandlers(ctx: HandlerContext) {
       version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, sqlite,
       platform: process.platform, arch: process.arch, userDataPath: app.getPath('userData'), databasePath: ctx.dbPath
     }
+  })
+
+  handle(IPC.appOpenLegal, async (raw: unknown) => {
+    const which = z.enum(['notices', 'licences']).parse(raw)
+    // Packaged: copied into Resources by electron-builder. Dev: the repo's docs and the generated notices.
+    const base = app.isPackaged ? process.resourcesPath : app.getAppPath()
+    const file = app.isPackaged
+      ? path.join(base, which === 'notices' ? 'THIRD_PARTY_NOTICES.txt' : 'LICENCES.md')
+      : path.join(base, which === 'notices' ? 'build/notices/THIRD_PARTY_NOTICES.txt' : 'docs/LICENCES.md')
+    if (!existsSync(file)) throw new Error(which === 'notices' ? 'Notices are generated when the app is packaged.' : 'Licence review not found.')
+    const err = await shell.openPath(file)
+    if (err) throw new Error(err)
+    return true as const
   })
 
   handle(IPC.prefsGet, () => getPreferences(db))
