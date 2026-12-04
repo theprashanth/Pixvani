@@ -175,6 +175,24 @@ describe('Phase 4 grouping', () => {
     expect(g.every((x) => x.members.length === 3)).toBe(true)
   })
 
+  it('keeps stage group photos with different guests apart, even when small faces look alike', () => {
+    // Wide stage shots: the couple and family recur (tight burst matches ≈0.95), the guests change. Small faces of
+    // different guests still clear the plain match threshold (≈0.4), which used to merge every stage group.
+    const family = Array.from({ length: 6 }, () => person()), h = randHash(1300), sc = scene()
+    const guests1 = Array.from({ length: 14 }, () => person())
+    const guests2 = guests1.map((g) => shot(g, r, 2.2)) // look-alikes, not the same people
+    const tight = (p: Float32Array) => shot(p, r, 0.3)
+    const stage = (people: Float32Array[], t: number, bits: number[]) =>
+      photo(flip(h, bits), t, people.map((p, i) => face(p, i % 10, { y: 0.4 + Math.floor(i / 10) * 0.12, w: 0.03, h: 0.045, sizePx: 40, emb: tight(p) })), sceneShot(sc))
+    const set1 = [stage([...family, ...guests1], t0, [1]), stage([...family, ...guests1], t0 + 2000, [2])]
+    const set2 = [stage([...family, ...guests2], t0 + 40_000, [3]), stage([...family, ...guests2], t0 + 42_000, [4])]
+    const g = findDuplicateGroups([...set1, ...set2]).filter((x) => x.kind === 'similar')
+    expect(g.map((x) => x.members.length)).toEqual([2, 2])
+    // The same guests 40 s later are still one group.
+    const again = [stage([...family, ...guests1], t0 + 40_000, [3]), stage([...family, ...guests1], t0 + 42_000, [4])]
+    expect(findDuplicateGroups([...set1, ...again]).filter((x) => x.kind === 'similar').map((x) => x.members.length)).toEqual([4])
+  })
+
   it('a crowd burst groups only when the scene also matches strongly', () => {
     const crowd = Array.from({ length: 20 }, () => person()), h = randHash(1100), sc = scene()
     const frame = (n: number, emb: Float32Array, t: number, bits: number[]) => photo(flip(h, bits), t, crowd.slice(0, n).map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 })), emb)

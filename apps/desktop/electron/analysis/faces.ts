@@ -22,6 +22,11 @@ export const CROWD_TOLERANCE = 0.15
 /** A crowd match is only uncertain when an unmatched clear face is this big relative to the photo's largest face (a main person,
  *  not a guest drifting at mid-size). From 10160220: below 0.8 the tolerated faces were background guests in every checked group. */
 export const CROWD_LEAD_UNCERTAIN = 0.8
+/** A crowd match is confident ("strong") at this face similarity; true bursts match ~0.9, small wide-shot faces of strangers 0.3–0.5. */
+export const CROWD_STRONG_SIM = 0.6
+/** Share of the smaller photo's significant faces that must match strongly before crowd tolerance applies outside a burst.
+ *  10160220 stage group photos (different guests with the couple): 0.19–0.50; real crowd bursts: 0.76–0.95. */
+export const CROWD_STRONG_SHARE = 0.65
 
 /** Eye distance / face width from the 5 YuNet landmarks (normalised to the image, so pass the image aspect). */
 export function eyeRatio(landmarks: number[], w: number, aspect: number): number {
@@ -116,6 +121,8 @@ export interface FaceEvidence {
   crowd?: boolean
   /** Crowd only: size of the largest clear unmatched face relative to the largest face of its photo (0..1). */
   unmatchedLead?: number
+  /** Crowd-size photos only (≥ CROWD_FACES): strongly matched faces / significant faces of the smaller photo. */
+  strongShare?: number
 }
 
 /**
@@ -153,7 +160,8 @@ export function compareFaces(A: FaceVec[] | null | undefined, B: FaceVec[] | nul
   const meanSim = pairs.length ? pairs.reduce((s, p) => s + p[2], 0) / pairs.length : null
   const matched = pairs.length + posMatches
   const people = Math.max(sa.length, sb.length)
-  if (unmatchedSig.length === 0 && pairs.length > 0) return { verdict: 'same', matched, meanSim, unmatched: 0 }
+  const strongShare = people >= CROWD_FACES ? pairs.filter((p) => p[2] >= CROWD_STRONG_SIM).length / Math.max(1, Math.min(sa.length, sb.length)) : undefined
+  if (unmatchedSig.length === 0 && pairs.length > 0) return { verdict: 'same', matched, meanSim, unmatched: 0, strongShare }
   if (people >= CROWD_FACES) {
     // Crowds: people at the edges drift in and out of frame between burst shots. Tolerate a small share of
     // unmatched clear faces, as long as most significant faces are matched by identity.
@@ -167,7 +175,7 @@ export function compareFaces(A: FaceVec[] | null | undefined, B: FaceVec[] | nul
       const maxA = Math.max(...A.map(side)), maxB = Math.max(...B.map(side))
       const lead = Math.max(0, ...sa.filter((f) => !matchedA.has(A.indexOf(f)) && !weakFace(f)).map((f) => side(f) / maxA),
         ...sb.filter((f) => !matchedB.has(B.indexOf(f)) && !weakFace(f)).map((f) => side(f) / maxB))
-      return { verdict: 'same', matched, meanSim, unmatched: unmatchedSig.length, crowd: true, unmatchedLead: lead }
+      return { verdict: 'same', matched, meanSim, unmatched: unmatchedSig.length, crowd: true, unmatchedLead: lead, strongShare }
     }
   }
   if (unmatchedSig.length === 1 && people >= 2 && pairs.length >= 1 && weakFace(unmatchedSig[0])) return { verdict: 'same', matched, meanSim, unmatched: 1 }

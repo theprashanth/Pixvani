@@ -15,7 +15,7 @@
  *    distance is accepted, so a drifting burst is not split. The same checks apply inside the
  *    complete-linkage step, so groups cannot chain across families or moments.
  */
-import { compareFaces, cosine, significant, SCENE_MIN, SCENE_STRONG, CROWD_LEAD_UNCERTAIN, type FaceEvidence, type FaceVec } from './faces'
+import { compareFaces, cosine, significant, SCENE_MIN, SCENE_STRONG, CROWD_LEAD_UNCERTAIN, CROWD_STRONG_SHARE, type FaceEvidence, type FaceVec } from './faces'
 
 export interface DupItem {
   id: number
@@ -53,6 +53,9 @@ const FACE_SCENE_RELAX = 6
 interface PairEvidence { faces: FaceEvidence; scene: number | null; relax: number; blocked: boolean }
 const evCache = new WeakMap<DupItem, Map<number, PairEvidence>>()
 /** Face/scene evidence for a pair (cached). `blocked` = must never share a group. */
+/** Frames this close together are one burst: crowd faces may move/turn, so weak matches are expected. */
+const CROWD_BURST_MS = 10_000
+
 export function pairEvidence(a: DupItem, b: DupItem): PairEvidence {
   const [x, y] = a.id < b.id ? [a, b] : [b, a]
   let m = evCache.get(x)
@@ -64,6 +67,9 @@ export function pairEvidence(a: DupItem, b: DupItem): PairEvidence {
   const farApart = x.captureMs != null && y.captureMs != null && Math.abs(x.captureMs - y.captureMs) > 30 * 60_000
   const blocked = faces.verdict === 'different' || (scene != null && scene < SCENE_MIN) || (farApart && scene != null && scene < SCENE_STRONG)
     || (!!faces.crowd && (scene == null || scene < SCENE_STRONG)) // crowd tolerance only for the same scene
+    // ...and, outside a burst, only when most faces match confidently: in wide stage group photos many small faces of
+    // different guests clear the plain match threshold, so new guests with the couple would otherwise join one group.
+    || (faces.verdict === 'same' && (faces.strongShare ?? 1) < CROWD_STRONG_SHARE && !(x.captureMs != null && y.captureMs != null && Math.abs(x.captureMs - y.captureMs) <= CROWD_BURST_MS))
   const relax = !blocked && faces.verdict === 'same' && scene != null && scene >= SCENE_STRONG ? FACE_SCENE_RELAX : 0
   const ev = { faces, scene, relax, blocked }
   m.set(y.id, ev)
