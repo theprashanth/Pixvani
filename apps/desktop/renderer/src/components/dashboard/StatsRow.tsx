@@ -1,5 +1,5 @@
 import { CircleCheck, Database, Filter, Image, Images } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useApp } from '../../stores/app'
 import { formatBytes, formatCount } from '../../lib/format'
 import { Card } from '../ui'
@@ -18,6 +18,9 @@ function Stat({ icon, value, label, tone, title }: { icon: ReactNode; value: str
 
 export function StatsRow() {
   const s = useApp((st) => st.stats)
+  const refresh = useApp((st) => st.refreshProjects)
+  // Selections change these figures; recompute whenever the Dashboard opens.
+  useEffect(() => { void refresh().catch(() => undefined) }, [refresh])
   return (
     <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
       <Stat icon={<Image />} tone="bg-primary-soft text-primary" value={formatCount(s?.totalProjects ?? 0)} label="Total Projects"

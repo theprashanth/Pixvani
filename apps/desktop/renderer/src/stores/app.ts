@@ -22,7 +22,8 @@ interface AppState {
   loadError: string | null
   navigate: (page: Page, params?: AppState['pageParams']) => void
   init: () => Promise<void>
-  refreshProjects: () => Promise<void>
+  /** stats: also recompute the Dashboard figures (uses the full selection of every analysed project, ~0.2 s each). */
+  refreshProjects: (opts?: { stats?: boolean }) => Promise<void>
   refreshVolumes: () => Promise<void>
   updatePrefs: (patch: Partial<AppPreferences>) => Promise<void>
   setPrefs: (p: AppPreferences) => void
@@ -63,9 +64,11 @@ export const useApp = create<AppState>((set, get) => ({
       // Refresh project rows/stats at most every 2 s, and immediately when the job state changes.
       const now = Date.now()
       if (progress.state !== lastState || now - lastRefresh > 2000) {
+        // Dashboard figures only when the job state changes: recomputing them on every tick blocked the main process.
+        const changed = progress.state !== lastState
         lastState = progress.state
         lastRefresh = now
-        void get().refreshProjects()
+        void get().refreshProjects({ stats: changed })
       }
     })
     px.notifications.onNew((n) => set((s) => ({ notifications: [n, ...s.notifications].slice(0, 50) })))
@@ -79,8 +82,9 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  refreshProjects: async () => {
+  refreshProjects: async (opts = { stats: true }) => {
     const px = api()
+    if (!opts.stats) { set({ projects: await call(px.projects.list()) }); return }
     const [projects, stats] = await Promise.all([call(px.projects.list()), call(px.dashboard.stats())])
     set({ projects, stats })
   },

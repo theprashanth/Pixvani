@@ -256,6 +256,7 @@ export function registerHandlers(ctx: HandlerContext) {
     const o = z.object({ kind: z.enum(['exact', 'identical', 'similar', 'review']).optional(), offset: z.number().int().min(0), limit: z.number().int().min(1).max(200) }).parse(opts)
     return listGroups(db, v.id.parse(id), o)
   })
+  handle(IPC.groupsGet, (gid: unknown) => getGroup(db, v.id.parse(gid)))
   handle(IPC.groupsSetRep, (gid: unknown, iid: unknown) => { const g = editable(gid); setRepresentative(db, g.id, v.id.parse(iid)); return fresh(g.id) })
   handle(IPC.groupsConfirm, (gid: unknown) => { const g = editable(gid); confirmGroup(db, g.id); return fresh(g.id) })
   handle(IPC.groupsDismiss, (gid: unknown, d: unknown) => { const g = editable(gid); dismissGroup(db, g.id, z.boolean().parse(d)); return fresh(g.id) })

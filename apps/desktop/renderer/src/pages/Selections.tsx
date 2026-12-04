@@ -22,6 +22,12 @@ const KIND_HELP: Record<GroupKind, string> = {
 const PAGE = 30
 const LABELS: PersonLabel[] = ['bride', 'groom', 'family', 'friend', 'relative']
 type FaceMap = Record<number, FaceBox[]>
+/** Face boxes for any number of photos, in IPC-sized chunks (the call takes at most 500 ids). */
+async function facesFor(ids: number[]): Promise<FaceMap> {
+  const out: FaceMap = {}
+  for (let i = 0; i < ids.length; i += 500) Object.assign(out, await call(api().faces.forImages(ids.slice(i, i + 500))))
+  return out
+}
 
 export function Selections() {
   const { projects, pageParams, progress, navigate, toast } = useApp()
@@ -72,7 +78,7 @@ export function Selections() {
     setGroups(append ? [...groups, ...list] : list)
     setMore(g.length === PAGE)
     const ids = list.flatMap((x) => x.members.filter((m) => m.faceCount).map((m) => m.imageId))
-    const [fm, fs, pp] = await Promise.all([ids.length ? call(px.faces.forImages(ids.slice(0, 500))) : Promise.resolve({} as FaceMap), call(px.faces.summary(projectId)), call(px.faces.people(projectId))])
+    const [fm, fs, pp] = await Promise.all([facesFor(ids), call(px.faces.summary(projectId)), call(px.faces.people(projectId))])
     setFaces((f) => (append ? { ...f, ...fm } : fm))
     setFaceSummary(fs)
     setPeople(pp)
@@ -100,7 +106,7 @@ export function Selections() {
       if (updated === true) await load(false)
       else {
         const ids = updated.members.filter((m) => m.faceCount).map((m) => m.imageId)
-        if (ids.length) { const fm = await call(api().faces.forImages(ids)); setFaces((f) => ({ ...f, ...fm })) }
+        if (ids.length) { const fm = await facesFor(ids); setFaces((f) => ({ ...f, ...fm })) }
       }
     } catch (e) { toast('error', (e as Error).message) } finally { setBusy(false) }
   }
@@ -119,8 +125,11 @@ export function Selections() {
   const px = api()
   const decide = (m: { imageId: number; filename: string; selection?: SelectionDecision | null }, d: 'keep' | 'reject' | null) => {
     const prev = m.selection && !m.selection.auto ? (m.selection.decision as 'keep' | 'reject') : null
+    // Refresh only the photo's group, so loaded pages and an open viewer stay where they are.
+    const gid = groups.find((g) => g.members.some((x) => x.imageId === m.imageId))?.id
+    const refreshed = async () => (gid != null ? (await call(px.groups.get(gid))) ?? (true as const) : (true as const))
     void apply(d === 'keep' ? `${m.filename} kept` : d === 'reject' ? `${m.filename} left out` : `${m.filename} back to the automatic choice`,
-      async () => { await call(px.selection.set(m.imageId, d)); return true as const }, () => call(px.selection.set(m.imageId, prev)))
+      async () => { await call(px.selection.set(m.imageId, d)); return refreshed() }, async () => { await call(px.selection.set(m.imageId, prev)); return refreshed() })
   }
   const focusGroup = focus ? groups.find((g) => g.id === focus.group.id) ?? focus.group : null
   const counts: { key: Filter; label: string; icon: ReactNode; n: number | undefined; sub?: string }[] = [
@@ -223,7 +232,7 @@ export function Selections() {
           {lastAction && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
               <Check className="size-4 text-success" /><span className="flex-1">{lastAction.label}</span>
-              <button className="flex items-center gap-1 text-primary font-medium" onClick={() => { const u = lastAction; setLastAction(null); void apply('Undone', async () => { await u.undo(); return true as const }) }}><Undo2 className="size-4" />Undo</button>
+              <button className="flex items-center gap-1 text-primary font-medium" onClick={() => { const u = lastAction; setLastAction(null); void apply('Undone', async () => { const r = await u.undo(); return r && typeof r === 'object' && 'members' in r ? (r as DuplicateGroup) : (true as const) }) }}><Undo2 className="size-4" />Undo</button>
             </Card>
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}

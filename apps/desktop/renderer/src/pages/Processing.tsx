@@ -35,8 +35,10 @@ export function Processing() {
   const live = progress && progress.projectId === projectId ? progress : null
   const running = isRunning(live)
 
+  const req = useRef(0)
   const reload = useCallback(async () => {
     if (!projectId) return
+    const my = ++req.current
     const px = api()
     const status = filter === 'failed' ? 'problem' as const : 'done' as const
     // Everything the user has paged to so far, fetched in IPC-sized chunks.
@@ -51,6 +53,7 @@ export function Processing() {
       return out
     }
     const [s, l, imgs] = await Promise.all([call(px.processing.summary(projectId)), call(px.processing.log(projectId)), fetchShown()])
+    if (my !== req.current) return // a newer reload (other project, filter or page) is under way
     setSummary(s)
     setLog(l)
     setImages(imgs)

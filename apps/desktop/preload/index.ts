@@ -60,6 +60,7 @@ const api: PixvaniApi = {
   groups: {
     summary: (id) => invoke(IPC.groupsSummary, id),
     list: (id, opts) => invoke(IPC.groupsList, id, opts),
+    get: (g) => invoke(IPC.groupsGet, g),
     setRepresentative: (g, i) => invoke(IPC.groupsSetRep, g, i),
     confirm: (g) => invoke(IPC.groupsConfirm, g),
     dismiss: (g, d) => invoke(IPC.groupsDismiss, g, d),

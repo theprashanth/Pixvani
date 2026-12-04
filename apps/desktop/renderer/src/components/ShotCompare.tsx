@@ -153,10 +153,10 @@ const TILE = 64
 function FaceCells({ m, projectId, columns, cells }: { m: Member; projectId: number; columns: Column[]; cells: Record<string, FaceBox> }) {
   const refs = useRef<Record<string, HTMLCanvasElement | null>>({})
   useEffect(() => {
-    let alive = true
+    const job = { cancelled: false }
     const boxes = columns.map((c) => [c.key, cells[c.key]] as const).filter((e): e is readonly [string, FaceBox] => !!e[1])
-    void faceCrops(m, projectId, boxes.map(([, f]) => f)).then((crops) => {
-      if (!alive) return
+    void faceCrops(m, projectId, boxes.map(([, f]) => f), job).then((crops) => {
+      if (job.cancelled) return
       const dpr = window.devicePixelRatio || 1
       for (const [key, f] of boxes) {
         const cv = refs.current[key], crop = crops.get(f.id)
@@ -165,7 +165,7 @@ function FaceCells({ m, projectId, columns, cells }: { m: Member; projectId: num
         cv.getContext('2d')!.drawImage(crop, 0, 0, cv.width, cv.height)
       }
     })
-    return () => { alive = false }
+    return () => { job.cancelled = true }
   }, [m, projectId, columns, cells])
   return <>{columns.map((c) => {
     const f = cells[c.key]
@@ -186,12 +186,13 @@ const CROP_PX = 160
 const MAX_CROPS = 1500
 
 /** Crops the given faces of one shot: from the original when the browser can read it, else the thumbnail. */
-async function faceCrops(m: Member, projectId: number, faces: FaceBox[]): Promise<Map<number, ImageBitmap>> {
+async function faceCrops(m: Member, projectId: number, faces: FaceBox[], job: { cancelled: boolean }): Promise<Map<number, ImageBitmap>> {
   if (faces.every((f) => crops.has(f.id))) return crops
-  const bmp = await loadBitmap(m, projectId)
+  const bmp = await loadBitmap(m, projectId, job)
   if (!bmp) return crops
   try {
-    if (crops.size > MAX_CROPS) { for (const c of crops.values()) c.close(); crops.clear() }
+    // Forget the oldest crops (not close: a row may be drawing them right now; unreferenced ones are garbage-collected).
+    for (const k of crops.keys()) { if (crops.size <= MAX_CROPS) break; crops.delete(k) }
     await Promise.all(faces.filter((f) => !crops.has(f.id)).map(async (f) => {
       // A square around the face with a margin, so eyes and expression are readable.
       const side = Math.max(f.w * bmp.width, f.h * bmp.height) * 1.35
@@ -206,10 +207,11 @@ async function faceCrops(m: Member, projectId: number, faces: FaceBox[]): Promis
  *  the app's CSP allows pixvani-media: for images only, and the element applies the EXIF orientation like the viewer does. */
 let active = 0
 const waiting: (() => void)[] = []
-async function loadBitmap(m: Member, projectId: number): Promise<ImageBitmap | null> {
+async function loadBitmap(m: Member, projectId: number, job: { cancelled: boolean }): Promise<ImageBitmap | null> {
   if (active >= 2) await new Promise<void>((r) => waiting.push(r))
   active++
   try {
+    if (job.cancelled) return null // the grid closed while this shot was waiting
     for (const url of PREVIEWABLE.test(m.filename) ? [origUrl(m.imageId), thumbUrl(projectId, m.imageId)] : [thumbUrl(projectId, m.imageId)]) {
       try {
         const img = new Image()

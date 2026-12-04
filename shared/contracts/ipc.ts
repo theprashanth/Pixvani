@@ -70,6 +70,8 @@ export interface PixvaniApi {
   groups: {
     summary(projectId: number): Promise<Result<DuplicateSummary>>
     list(projectId: number, opts: { kind?: GroupKind | 'review'; offset: number; limit: number }): Promise<Result<DuplicateGroup[]>>
+    /** One group as it is now (after a Keep / Leave out). null when it no longer exists. */
+    get(groupId: number): Promise<Result<DuplicateGroup | null>>
     /** User picks the photo to keep. Locks the group against re-analysis. */
     setRepresentative(groupId: number, imageId: number): Promise<Result<DuplicateGroup>>
     confirm(groupId: number): Promise<Result<DuplicateGroup>>
@@ -173,6 +175,7 @@ export const IPC = {
   procLogEvent: 'proc:logEvent',
   groupsSummary: 'groups:summary',
   groupsList: 'groups:list',
+  groupsGet: 'groups:get',
   groupsSetRep: 'groups:setRep',
   groupsConfirm: 'groups:confirm',
   groupsDismiss: 'groups:dismiss',
