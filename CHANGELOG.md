@@ -47,3 +47,4 @@
 ### Phase 6 (in progress): selection
 - Selection modes Strict / Balanced / Conservative / Manual, computed live from groups and quality scores. Unique photos are always kept; uncertain groups keep every shot and are flagged; every decision has a reason.
 - Keep / Leave out on any photo (migration 009 `selection_overrides`), per-photo reasons in details, a Selection card with mode and counts in Selections, and the "Best photo selection" step in Processing.
+- Ties and close calls (within 3 points) are flagged for review; the shot stays left out (user decision).

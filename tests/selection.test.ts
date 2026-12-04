@@ -20,6 +20,7 @@ const A = '0000000000000000', NEAR = '0000000000000007', FAR = '00000000000fffff
 describe('selection (Phase 6)', () => {
   it('strict keeps the best shot of a confident group and explains the others', () => {
     const s = selectGroup(group([[1, 80, A, ['1 more person with closed eyes']], [2, 100, NEAR], [3, 92, FAR]]), 'strict')
+    expect([...s.values()].some((d) => d.review)).toBe(false)
     expect([...s].filter(([, d]) => d.decision === 'keep').map(([id]) => id)).toEqual([2])
     expect(s.get(1)!.reason).toBe('IMG_2.JPG is better: this shot has 1 more person with closed eyes.')
     expect(s.get(2)!.reason).toBe('Best of 3 similar shots.')
@@ -43,9 +44,16 @@ describe('selection (Phase 6)', () => {
     expect(s.get(3)!.reason).toMatch(/alternative.*5 point/)
   })
 
-  it('ties go to the representative; low-confidence picks are flagged', () => {
+  it('ties go to the representative; ties, close calls and low-confidence picks are flagged', () => {
     const s = selectGroup(group([[1, 100, A], [2, 100, NEAR]], { representativeId: 2 }), 'strict')
     expect(s.get(2)!.decision).toBe('keep')
+    expect(s.get(1)).toMatchObject({ decision: 'reject', review: true })
+    expect(s.get(2)!.review).toBe(true)
+    const close = selectGroup(group([[1, 100, A], [2, 97, NEAR, ['Eyes more closed']], [3, 90, NEAR]]), 'strict')
+    expect(close.get(2)).toMatchObject({ decision: 'reject', review: true })
+    expect(close.get(2)!.reason).toMatch(/^Close call \(3 points behind\)/)
+    expect(close.get(3)!.review).toBe(false)
+    expect(close.get(1)!.reason).toMatch(/Close call: another shot is within 3 points/)
     expect(s.get(1)!.reason).toMatch(/Same score as IMG_2/)
     const g = group([[1, 100, A]]); g.members[0].quality = q(100, [], 'low')
     expect(selectGroup({ ...g, members: [...g.members, { imageId: 2, filename: 'b', phash: NEAR, quality: q(90) }] }, 'strict').get(1)!.review).toBe(true)
