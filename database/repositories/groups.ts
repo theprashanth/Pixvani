@@ -57,7 +57,7 @@ export function listGroups(db: Db, projectId: number, opts: { kind?: GroupKind |
 export function loadQualityPhotos(db: Db, imageIds: number[]): QPhoto[] {
   const json = JSON.stringify(imageIds)
   const ms = new Map((db.prepare(`SELECT image_id id, sharpness, brightness, clipped_highlights clippedHighlights, crushed_shadows crushedShadows, noise FROM image_quality WHERE image_id IN (SELECT value FROM json_each(?))`).all(json) as unknown as (NonNullable<QPhoto['m']> & { id: number })[]).map((r) => [r.id, r]))
-  const fs = db.prepare(`SELECT f.image_id id, f.w, f.h, f.size_px sizePx, c.label, f.eyes_found eyesFound, f.blink_left blinkLeft, f.blink_right blinkRight, f.eye_px eyePx, f.q_sharpness sharpness, f.q_clipped clipped
+  const fs = db.prepare(`SELECT f.image_id id, f.w, f.h, f.size_px sizePx, c.label, f.eyes_found eyesFound, f.blink_left blinkLeft, f.blink_right blinkRight, f.eye_px eyePx, f.smile, f.q_sharpness sharpness, f.q_clipped clipped
     FROM faces f LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.image_id IN (SELECT value FROM json_each(?))`).all(json) as unknown as (QFace & { id: number })[]
   return imageIds.map((id) => ({ imageId: id, m: ms.get(id) ?? null, faces: fs.filter((f) => f.id === id).map((f) => ({ ...f, eyesFound: !!f.eyesFound })) }))
 }

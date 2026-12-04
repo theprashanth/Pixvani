@@ -70,6 +70,12 @@ describe('database', () => {
     expect(db.prepare("SELECT COUNT(*) n FROM preferences WHERE key = 'evil'").get()).toEqual({ n: 0 })
   })
 
+  it('quality weights saved before an aspect existed get its default', () => {
+    const db = openDatabase(':memory:')
+    db.prepare("INSERT INTO preferences (key, value) VALUES ('qualityWeights', ?)").run(JSON.stringify({ eyes: 2, faceSharpness: 1, sharpness: 1, exposure: 1, noise: 0.5 }))
+    expect(getPreferences(db).qualityWeights).toEqual({ ...DEFAULT_PREFERENCES.qualityWeights, eyes: 2 })
+  })
+
   it('rolls back a failing migration', () => {
     const db = openDatabase(':memory:')
     expect(() => migrate(db, [...MIGRATIONS, { version: 99, name: 'bad', sql: 'CREATE TABLE t (a); SELECT nope FROM missing;' }])).toThrow()

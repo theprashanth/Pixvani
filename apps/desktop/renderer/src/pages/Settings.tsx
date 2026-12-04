@@ -8,7 +8,7 @@ import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
 
-const WEIGHT_LABELS: Record<keyof QualityWeights, string> = { eyes: 'Eyes open', faceSharpness: 'Face sharpness', sharpness: 'Overall sharpness', exposure: 'Exposure', noise: 'Noise' }
+const WEIGHT_LABELS: Record<keyof QualityWeights, string> = { eyes: 'Eyes open', faceSharpness: 'Face sharpness', sharpness: 'Overall sharpness', exposure: 'Exposure', noise: 'Noise', pose: 'Facing the camera', expression: 'Smiles' }
 
 function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
   return (

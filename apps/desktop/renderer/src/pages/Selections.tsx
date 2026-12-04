@@ -340,7 +340,8 @@ function PhotoDetails({ group, imageId, projectId, faces }: { group: DuplicateGr
         <dt className="text-fg-2">Role</dt><dd>{isRep ? (group.kind === 'similar' ? 'Preview pick' : 'Kept copy') : m.exactOf ? 'Exact copy of another member' : 'Alternative'}</dd>
         {m.quality && <><dt className="text-fg-2">Quality in group</dt><dd>{m.quality.score}/100 · #{m.quality.rank} of {group.members.filter((x) => x.quality).length}{m.quality.rank === 1 ? ' (best measured)' : ''}
           <span className="block text-[11px] text-muted">{m.quality.reasons.length ? m.quality.reasons.join(' · ') : 'Nothing worse than the other shots'}</span>
-          <span className="block text-[11px] text-muted">Profile: {m.quality.profile === 'couple' ? 'couple (bride & groom count 3×)' : m.quality.profile === 'scene' ? 'venue / scene' : 'people'}</span></dd></>}
+          <span className="block text-[11px] text-muted">Profile: {m.quality.profile === 'couple' ? 'couple (bride & groom count 3×)' : m.quality.profile === 'scene' ? 'venue / scene' : 'people'}</span>
+          {m.quality.mainFaces > 0 && <span className="block text-[11px] text-muted">Eyes read on {m.quality.eyesRead} of {m.quality.mainFaces} main {m.quality.mainFaces === 1 ? 'face' : 'faces'} · confidence {m.quality.confidence}</span>}</dd></>}
         <dt className="text-fg-2">Visual difference</dt><dd>{m.phashDistance != null ? `${m.phashDistance}/64 from the ${group.kind === 'similar' ? 'preview pick' : 'kept copy'}` : '—'}</dd>
         <dt className="text-fg-2">Faces</dt><dd>{m.faceCount == null ? <span className="text-muted">Not analysed</span> : `${m.faceCount} detected${faces.some((f) => f.clusterId) ? ` · ${new Set(faces.filter((f) => f.clusterId).map((f) => f.clusterId)).size} recurring` : ''}`}</dd>
         <dt className="text-fg-2">Quality score</dt><dd className="text-muted">Measured in Phase 5</dd>
@@ -385,7 +386,7 @@ function QualityChip({ q, className, small }: { q: QualityScore; className?: str
   const best = q.rank === 1
   return (
     <span className={cx('rounded-full flex items-center gap-0.5 text-white', small ? 'text-[9px] px-1.5' : 'text-[11px] px-2 py-0.5', best ? 'bg-success' : q.score < 70 ? 'bg-warning' : 'bg-black/60', className)}
-      title={`Quality ${q.score}/100, #${q.rank} in this group${q.reasons.length ? '\n' + q.reasons.join('\n') : ''}`}>
+      title={`Quality ${q.score}/100, #${q.rank} in this group${q.confidence !== 'high' ? ` (${q.confidence} confidence: eyes read on ${q.eyesRead} of ${q.mainFaces} main faces)` : ''}${q.reasons.length ? '\n' + q.reasons.join('\n') : ''}`}>
       {best && <Star className={small ? 'size-2.5' : 'size-3'} />}{q.score}{q.eyesClosed > 0 && <EyeOff className={small ? 'size-2.5 ml-0.5' : 'size-3 ml-0.5'} />}
     </span>
   )

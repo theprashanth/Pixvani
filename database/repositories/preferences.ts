@@ -22,6 +22,8 @@ export function getPreferences(db: Db): AppPreferences {
     if (!(r.key in DEFAULT_PREFERENCES)) continue
     try { out[r.key] = JSON.parse(r.value) } catch { /* ignore corrupt value, keep default */ }
   }
+  // Weights saved before an aspect existed (e.g. pose, expression) get its default instead of undefined.
+  out.qualityWeights = { ...DEFAULT_PREFERENCES.qualityWeights, ...(out.qualityWeights as object) }
   return out as unknown as AppPreferences
 }
 

@@ -27,7 +27,7 @@ export const preferencesPatch = z.object({
   defaultDestinationFolder: absPath.nullable(),
   sidebarCollapsed: z.boolean(),
   similaritySensitivity: z.enum(['conservative', 'balanced', 'aggressive']),
-  qualityWeights: z.object({ eyes: z.number().min(0).max(3), faceSharpness: z.number().min(0).max(3), sharpness: z.number().min(0).max(3), exposure: z.number().min(0).max(3), noise: z.number().min(0).max(3) })
+  qualityWeights: z.object({ eyes: z.number().min(0).max(3), faceSharpness: z.number().min(0).max(3), sharpness: z.number().min(0).max(3), exposure: z.number().min(0).max(3), noise: z.number().min(0).max(3), pose: z.number().min(0).max(3), expression: z.number().min(0).max(3) })
 }).partial().strict()
 
 export const pickFolderOpts = z.object({ title: z.string().max(200), createDirectory: z.boolean().optional(), defaultPath: absPath.optional() })

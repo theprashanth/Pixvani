@@ -55,8 +55,8 @@ describe('quality scoring (relative within a shot group)', () => {
   it('weights change the ranking: eyes vs sharpness', () => {
     const a = photo(1, [face({ blinkLeft: 0.7, blinkRight: 0.7 })], { sharpness: 3000 })
     const b = photo(2, [face()], { sharpness: 1000 })
-    expect(scoreGroup([a, b], { eyes: 2, faceSharpness: 0, sharpness: 0.2, exposure: 1, noise: 0 }).get(2)!.rank).toBe(1)
-    expect(scoreGroup([a, b], { eyes: 0, faceSharpness: 0, sharpness: 2, exposure: 1, noise: 0 }).get(1)!.rank).toBe(1)
+    expect(scoreGroup([a, b], { eyes: 2, faceSharpness: 0, sharpness: 0.2, exposure: 1, noise: 0, pose: 0, expression: 0 }).get(2)!.rank).toBe(1)
+    expect(scoreGroup([a, b], { eyes: 0, faceSharpness: 0, sharpness: 2, exposure: 1, noise: 0, pose: 0, expression: 0 }).get(1)!.rank).toBe(1)
   })
 
   it('wide group photos: tiny faces whose eyes were read in the original count; ones too small to read do not', () => {
@@ -79,5 +79,39 @@ describe('quality scoring (relative within a shot group)', () => {
     const s = scoreGroup([photo(1, [f(), f()]), photo(2, [f({ blinkLeft: 0.9, blinkRight: 0.9 }), f()])])
     expect(s.get(2)!.eyesClosed).toBe(0)
     expect(s.get(2)!.profile).toBe('people') // still main subjects for face sharpness
+  })
+
+  it('a main person turned away or hidden loses to the shot where their face is seen; a candid profile alone is not penalised', () => {
+    const away = { eyesFound: false, blinkLeft: null, blinkRight: null }
+    const s = scoreGroup([photo(1, [face(), face()]), photo(2, [face(away), face()])])
+    expect(s.get(1)!.rank).toBe(1)
+    expect(s.get(2)!.reasons.join()).toMatch(/turned away or hidden: 1 more main person/)
+    const both = scoreGroup([photo(1, [face(away)]), photo(2, [face(away)])])
+    expect(both.get(1)!.score).toBe(100)
+    expect(both.get(2)!.score).toBe(100)
+  })
+
+  it('more smiles rank higher, but a smile counts less than a blink', () => {
+    const s = scoreGroup([photo(1, [face({ smile: 0.8 }), face({ smile: 0.7 })]), photo(2, [face({ smile: 0.05 }), face({ smile: 0.7 })])])
+    expect(s.get(1)!.rank).toBe(1)
+    expect(s.get(2)!.reasons.join()).toMatch(/Fewer smiles/)
+    // smiling with a blink vs neutral with open eyes: open eyes win
+    const t = scoreGroup([photo(1, [face({ smile: 0.9, blinkLeft: 0.9, blinkRight: 0.9 })]), photo(2, [face({ smile: 0 })])])
+    expect(t.get(2)!.rank).toBe(1)
+  })
+
+  it('one blurred face cannot hide behind a sharp one', () => {
+    // Same average face sharpness (log2 mean), but photo 2 has one face much softer.
+    const s = scoreGroup([photo(1, [face({ sharpness: 400 }), face({ sharpness: 400 })]), photo(2, [face({ sharpness: 1600 }), face({ sharpness: 100 })])])
+    expect(s.get(1)!.rank).toBe(1)
+    expect(s.get(2)!.reasons.join()).toMatch(/Softest face/)
+  })
+
+  it('reports how many main faces had readable eyes, and a confidence', () => {
+    const s = scoreGroup([photo(1, [face(), face({ eyesFound: false }), face({ eyesFound: false })]), photo(2, [face(), face(), face()])])
+    expect(s.get(1)).toMatchObject({ mainFaces: 3, eyesRead: 1, confidence: 'low' })
+    expect(s.get(2)).toMatchObject({ mainFaces: 3, eyesRead: 3, confidence: 'high' })
+    const scene = scoreGroup([photo(1, []), photo(2, [], { sharpness: 900 })])
+    expect(scene.get(1)!.confidence).toBe('high')
   })
 })

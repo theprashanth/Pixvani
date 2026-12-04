@@ -1,4 +1,4 @@
-# Pixvani — Session Handoff (Phase 5 done, Phase 6 next)
+# Pixvani — Session Handoff (Phase 5 mostly done)
 
 _Last updated: 2026-12-04. Read this first when continuing in a new session._
 
@@ -12,7 +12,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
      - Face-set matching, so different families are never merged just because the couple appears in both.
      - People panel, merge and split, RAW twins, bursts.
      - **Moments** layer: time + scene, e.g. one ritual step.
-- **Phase 5 (quality) is done.** Done:
+- **Phase 5 (quality) is mostly done.** Measured against the roadmap and ARCHITECTURE.md plan, still open: ritual/portrait context profiles (looking down in a ritual is still "closed"), occlusion as its own measurement, a separate motion-blur signal, PROGRESS.md Phase 5 section, roadmap tick. Done:
   - Eye-state model compared on 235 hand-labelled real faces: MediaPipe Face Landmarker AUC 0.83. User approved it; Apache-2.0, confirmed in Google's model cards.
   - Engine `analyze_quality` and the "Quality metrics" processing stage. Migration 006 stores per-photo and per-face measurements.
   - Relative scoring in `apps/desktop/electron/analysis/quality.ts`: within a shot group only, couple counts 3×, background faces ignored, eye penalty relative to the group's best shot.
@@ -28,7 +28,8 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
   - **Venue/décor check (done):** 20 scene groups in both folders checked by eye. All are near-identical repeats with score gaps 0–4; no wrong pick. `P.sceneHalving` / exposure unchanged.
   - **Eyes from the original for small faces (done, migration 007):** wide group photos (~40 people, faces ~20 px in the 1600 px copy) were scored as "scene" with eyes ignored, and their eye readings were mostly noise. Faces under 64 px in the copy are now re-read from the full-res original (`FULLRES_BELOW_PX` in `quality/analyze.py`); `faces.eye_px` stores the size the eye model saw; the scorer trusts eyes from `EYE_MIN_PX` = 48. False "closed" readings fell 750 → 308 on 10160220; ~50/60 of the remaining closed readings are right by eye. Best pick changed in 63/349 groups there, 0/96 in 10060220 (label agreement 72% → 71%). Quality stage ~0.38 s/photo (was ~0.24). Details: AI_MODELS.md.
   - Known weak spot: seated audience shots have many guests in a 0.43–0.6 "half-closed" band (lowered or sideways gaze). Fine as a tie-breaker; revisit if Phase 6 users complain.
-- **Next: Phase 6 (selection):**
+  - **Pose, expression, worst face, coverage (done):** smiles count (5 pts/person), "face turned away or hidden" = eye-readable main face where MediaPipe finds no face (4 pts; yaw proxy rejected, it saturates at ~45° so three-quarter poses read as profiles), softest-face term, and `mainFaces`/`eyesRead`/`confidence` on every score. Weights "Facing the camera" (`pose`) and "Smiles" (`expression`). Label agreement 72% → 77%. Details: AI_MODELS.md.
+- **Next:** remaining Phase 5 items above (ritual profile first), then **Phase 6 (selection):**
   - Pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept.
   - Use the score to rank and break ties; **never drop a photo on score alone**. A blink only lowers rank.
   - Allow **several keepers per group** (user chose "keep both" on 14/60 pairs): manual in Selections; possibly automatic when shots differ in expression or gesture.
@@ -37,14 +38,14 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
 - **Zsh note:** `for p in "a b"; do set -- $p` does not split in zsh; pass paths explicitly (a run went to a wrong empty userData this way).
 - **Scratch data is per session.** Previous runs lived in a session scratchpad and may be gone. To recreate them, re-run `scripts/run-report.mjs` for each folder into a new `PIXVANI_USERDATA` (about 25 min for 10160220; 10060220 is smaller). A re-run resumes pending stages.
 - The spec is "Pixvani Master Development Specification v3.0" (summary: [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). No fake results, no source modification, everything local, commercial licences only.
-- `main` was pushed to `theprashanth/Pixvani` up to the Phase 5 handoff (a345b74). The décor check / full-res eyes commit is local until the user asks to push. **Push only when the user asks.**
+- `main` was pushed to `theprashanth/Pixvani` up to the Phase 5 handoff (a345b74). Later commits are local until the user asks to push. **Push only when the user asks.**
 
 ## How to run
 ```bash
 npm install
 npm run engine:setup        # engine/.venv (numpy, opencv, pillow, rawpy, pillow-heif, onnxruntime, mediapipe)
 npm run dev                 # or: npm run build && npm start
-npm test                    # 64 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
+npm test                    # 69 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
 npm run test:engine         # 23 Python tests
 npm run typecheck
 ```
