@@ -103,5 +103,20 @@
 
 **Next:** Phase 6 — selection.
 
+## Phase 6 — Selection (2026-12-04) ✅
+**Implemented**
+- `analysis/selection.ts` (pure): decisions computed live from groups, quality scores and the project's mode, so they never go stale after merges, splits, regrouping or weight changes. Only the user's keep / leave-out choices are stored (migration 009 `selection_overrides`).
+- Rules: unique photos are always kept; for exact and identical duplicates, the best copy is kept. For similar shots, the best per shot group is kept. Uncertain groups keep every shot and are flagged. Ties and close calls (within 3 points) are flagged (user decision), as are picks where eyes could not be read.
+- Modes: Strict (default); Balanced and Conservative add up to 2 visibly different alternatives within 15 points, and Conservative also keeps every shot of medium-confidence groups; in Manual, grouped photos wait for the user.
+- Every decision carries a reason. UI: a Selection card (mode, counts, clear my choices), kept/left-out marks and Keep / Leave out on each photo, a decision panel with an Automatic button, and the Processing step.
+
+**Validation:** 10060220: Strict keeps 294/434, with 60 to check. In labelled pairs where exactly one shot is kept, it is the user's choice 10/16. "Keep both" can't be predicted from any measurement (AI_MODELS.md). 10160220: Strict keeps 677/1,555.
+
+**Tests executed:** `npm test` 81/81 (7 selection), typecheck and lint clean. Real app captured (selection card, kept and left-out marks, uncertain group kept whole).
+
+**Known limitations:** the details panel shows only on wide windows (≥ 1536 px) and was not captured. Close calls give a long review list on crowd-heavy folders (469 of 1,555). Export of the kept photos is Phase 8.
+
+**Next:** Phase 7 — review workspace.
+
 ## Moments layer (done)
 Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.
