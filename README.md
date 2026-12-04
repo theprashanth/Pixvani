@@ -23,6 +23,9 @@ npm run test:engine      # Python engine tests
 npm run typecheck
 ```
 
+## Continuing development
+See [HANDOFF.md](HANDOFF.md) for the current state and next steps.
+
 ## Docs
 [PRODUCT_SPEC](PRODUCT_SPEC.md) · [ARCHITECTURE](ARCHITECTURE.md) · [DEVELOPMENT_ROADMAP](DEVELOPMENT_ROADMAP.md) · [PROGRESS](PROGRESS.md) · [AI_MODELS](AI_MODELS.md) · [TESTING](TESTING.md) · [CHANGELOG](CHANGELOG.md)
 
