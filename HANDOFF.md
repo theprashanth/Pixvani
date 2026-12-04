@@ -12,7 +12,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
      - Face-set matching, so different families are never merged just because the couple appears in both.
      - People panel, merge and split, RAW twins, bursts.
      - **Moments** layer: time + scene, e.g. one ritual step.
-- **Phase 5 (quality) is mostly done.** Measured against the roadmap and ARCHITECTURE.md plan, still open: composition (motion blur checked: none found, no metric; see AI_MODELS.md), PROGRESS.md Phase 5 section, roadmap tick. Done:
+- **Phase 5 (quality) is done.** Motion blur and composition were checked on real groups: no metric for either (see AI_MODELS.md). Done:
   - **Reference photos ("Who's who")**: wizard + People panel; matched clusters get bride/groom/family labels (threshold 0.5, checked by eye across both folders; see AI_MODELS.md). Code: `analysis/references.ts`, `database/repositories/references.ts`, migration 008, engine `reference_face`, `references.*` IPC, `components/WhoIsWho.tsx`. Crops live in `<userData>/refs/<project>/`, served as `pixvani-media://ref/...`; removed with the project or Clear facial data.
   - Eye-state model compared on 235 hand-labelled real faces: MediaPipe Face Landmarker AUC 0.83. User approved it; Apache-2.0, confirmed in Google's model cards.
   - Engine `analyze_quality` and the "Quality metrics" processing stage. Migration 006 stores per-photo and per-face measurements.
@@ -33,7 +33,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
   - **Partly covered faces (done):** YuNet confidence 0.9 → 0.65 ramp per main face, 4 pts, under "Faces visible & facing camera". Details: AI_MODELS.md.
   - **Group photos preset** (user's proposed split) and weights shown as percentages in Settings.
   - **Pose, expression, worst face, coverage (done):** smiles count (5 pts/person), "face turned away or hidden" = eye-readable main face where MediaPipe finds no face (4 pts; yaw proxy rejected, it saturates at ~45° so three-quarter poses read as profiles), softest-face term, and `mainFaces`/`eyesRead`/`confidence` on every score. Weights "Facing the camera" (`pose`) and "Smiles" (`expression`). Label agreement 72% → 77%. Details: AI_MODELS.md.
-- **Next:** remaining Phase 5 items above (composition, docs), then **Phase 6 (selection):**
+- **Next:** **Phase 6 (selection):**
   - Pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept.
   - Use the score to rank and break ties; **never drop a photo on score alone**. A blink only lowers rank.
   - Allow **several keepers per group** (user chose "keep both" on 14/60 pairs): manual in Selections; possibly automatic when shots differ in expression or gesture.

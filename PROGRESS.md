@@ -85,5 +85,23 @@
 
 **Next:** Phase 5 — quality analysis (eye openness, sharpness, expression).
 
+## Phase 5 — Quality scoring (2026-12-04) ✅
+**Model comparison:** MediaPipe Face Landmarker for eye state (AUC 0.83 on 235 hand-labelled real faces, Apache-2.0), user-approved.
+
+**Implemented**
+- Engine `analyze_quality`: per-photo sharpness, brightness, clipping, noise. Per face: sharpness, exposure, blink, look-down, smile. Eyes of small faces are read from the full-resolution original (migrations 006, 007).
+- Relative scoring within a shot group (`analysis/quality.ts`): couple ×3, background faces ignored. Covers closed eyes (looking down counts, user decision), faces turned away or hidden, partly covered faces, smiles, face and worst-face sharpness, scene sharpness, exposure and noise. Each score carries coverage and confidence, and every lost point has a reason.
+- Weights: presets Balanced / Portraits / Group photos / Technical, sliders shown as percentages.
+- Reference photos ("Who's who", migration 008): the bride, groom and family are labelled from user-supplied photos, and user labels win.
+- Selections: quality chips, reasons, coverage, People panel with Who's who.
+
+**Validation:** 60 pair labels on 10060220 give 77% agreement. Venue groups, small faces, occlusion, motion blur, composition and reference matching were all checked by eye on both real folders (details in AI_MODELS.md).
+
+**Tests executed:** `npm test` 74/74, `npm run test:engine` 24/24, typecheck and lint clean.
+
+**Known limitations:** the score is a tie-breaker, not a discard signal (users often prefer a moment over a measured defect). Motion blur and composition have no separate measurement; neither separated good from bad shots in real groups. Agreement is measured on one folder only.
+
+**Next:** Phase 6 — selection.
+
 ## Moments layer (done)
 Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.
