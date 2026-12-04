@@ -11,10 +11,10 @@ import {
 } from '../../../../database/repositories/images'
 import { addJobEvent, createJob, latestJob, updateJob } from '../../../../database/repositories/jobs'
 import { walkPhotos } from './folderScan'
-import { findDuplicateGroups } from '../analysis/duplicates'
+import { AnalysisRunner } from '../analysis/runner'
 import { groupCounts, loadDupItems, replaceAutoGroups } from '../../../../database/repositories/groups'
 import { getPreferences } from '../../../../database/repositories/preferences'
-import { rebuildPersonClusters, saveFaceResults, type FaceResult } from '../../../../database/repositories/faces'
+import { loadClusterInput, saveFaceResults, writePersonClusters, type FaceResult } from '../../../../database/repositories/faces'
 
 /** Minimal engine surface used here (lets tests substitute a fake). */
 export interface EngineLike { request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown> }
@@ -34,6 +34,8 @@ export class StopSignal extends Error { constructor(public reason: 'pause' | 'ca
 export class ProcessingManager extends EventEmitter {
   private current: { projectId: number; jobId: number; stop: StopSignal['reason'] | null; progress: ProcessingProgress } | null = null
   readonly workers = Math.max(2, Math.min(6, os.cpus().length - 2))
+
+  private runner = new AnalysisRunner()
 
   constructor(private db: Db, private engine: EngineLike, private thumbsDir: string) { super() }
 
@@ -167,7 +169,7 @@ export class ProcessingManager extends EventEmitter {
         updateJob(this.db, c.jobId, { stage: 'grouping', checkpoint: cp, elapsedMs: elapsed() })
       }
       this.checkStop()
-      this.group(project.id)
+      await this.group(project.id)
       updateJob(this.db, c.jobId, { status: 'done', elapsedMs: elapsed() })
       setProjectStatus(this.db, project.id, 'in_review')
       const failed = c.progress.failed
@@ -388,19 +390,23 @@ export class ProcessingManager extends EventEmitter {
     }
   }
 
-  /** Groups exact duplicates, visually identical copies and repeated shots. User-edited groups are preserved. */
-  group(projectId: number): void {
+  /**
+   * Groups exact duplicates, visually identical copies and repeated shots, and rebuilds person clusters.
+   * The CPU-heavy parts run in a worker thread; only DB reads/writes happen on the main thread.
+   * User-edited groups are preserved.
+   */
+  async group(projectId: number): Promise<void> {
     const sensitivity = getPreferences(this.db).similaritySensitivity
     if (this.current?.projectId === projectId) this.emitProgress({ stage: 'grouping', processed: 0, total: null, etaMs: null, ratePerSec: null })
     const t = Date.now()
-    const people = rebuildPersonClusters(this.db, projectId)
+    const ci = loadClusterInput(this.db, projectId)
+    const people = writePersonClusters(this.db, projectId, ci.rows, await this.runner.cluster(ci.input))
     if (people) this.log(projectId, 'info', `${people.toLocaleString('en-IN')} recurring (anonymous) people identified in this project.`)
     const items = loadDupItems(this.db, projectId)
-    const groups = findDuplicateGroups(items, sensitivity)
+    const groups = await this.runner.group(items, sensitivity)
     replaceAutoGroups(this.db, projectId, groups)
     const n = groupCounts(this.db, projectId)
-    this.log(projectId, 'success', `Grouping (${sensitivity}) found ${n.exact.groups} exact-duplicate, ${n.identical.groups} visually-identical and ${n.similar.groups} similar-shot group(s); ${n.needsReview} need review. (${items.length.toLocaleString('en-IN')} photos, ${Date.now() - t} ms)`)
+    this.log(projectId, 'success', `Grouping (${sensitivity}) found ${n.exact.groups} exact-duplicate, ${n.identical.groups} visually-identical and ${n.similar.groups} similar-shot group(s); ${n.needsReview} need review. (${items.length.toLocaleString('en-IN')} photos, ${Date.now() - t} ms${this.runner.usesWorker ? ', worker thread' : ''})`)
     if (this.current?.projectId === projectId) this.emitProgress({ processed: items.length, total: items.length })
   }
 }
-

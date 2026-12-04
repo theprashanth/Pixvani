@@ -231,10 +231,13 @@ export function registerHandlers(ctx: HandlerContext) {
   handle(IPC.groupsDismiss, (gid: unknown, d: unknown) => { const g = editable(gid); dismissGroup(db, g.id, z.boolean().parse(d)); return fresh(g.id) })
   handle(IPC.groupsRemoveMember, (gid: unknown, iid: unknown) => { const g = editable(gid); removeFromGroup(db, g.id, v.id.parse(iid)); return fresh(g.id) })
   handle(IPC.groupsReset, (gid: unknown) => { const g = editable(gid); resetGroup(db, g.id); return true as const })
-  handle(IPC.groupsRegroup, (id: unknown) => {
+  let regrouping = false
+  handle(IPC.groupsRegroup, async (id: unknown) => {
     const pid = v.id.parse(id)
     if (proc.active()) throw new Error('Wait for processing to finish first.')
-    proc.group(pid)
+    if (regrouping) throw new Error('Grouping is already running.')
+    regrouping = true
+    try { await proc.group(pid) } finally { regrouping = false }
     return dupSummary(pid)
   })
 

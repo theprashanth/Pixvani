@@ -37,14 +37,30 @@ export function saveFaceResults(db: Db, projectId: number, results: FaceResult[]
  * Rebuilds anonymous person clusters for a project. User labels survive: a new cluster inherits the
  * label of the old labelled cluster most of its faces belonged to.
  */
-export function rebuildPersonClusters(db: Db, projectId: number): number {
-  const faces = db.prepare(`SELECT f.id, f.image_id, f.embedding, f.size_px, f.confidence, f.yaw, f.roll, f.w, f.landmarks_json, i.width, i.height, f.cluster_id, c.label
+type ClusterRow = { id: number; image_id: number; embedding: Uint8Array; size_px: number; confidence: number; yaw: number | null; roll: number | null; w: number; landmarks_json: string; width: number | null; height: number | null; cluster_id: number | null; label: string | null }
+export type ClusterInput = Parameters<typeof clusterPeople>[0]
+
+/** Reads a project's faces for person clustering (DB side; clustering itself may run in a worker). */
+export function loadClusterInput(db: Db, projectId: number): { rows: ClusterRow[]; input: ClusterInput } {
+  const rows = db.prepare(`SELECT f.id, f.image_id, f.embedding, f.size_px, f.confidence, f.yaw, f.roll, f.w, f.landmarks_json, i.width, i.height, f.cluster_id, c.label
       FROM faces f JOIN images i ON i.id = f.image_id LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.project_id = ? ORDER BY f.id`)
-    .all(projectId) as { id: number; image_id: number; embedding: Uint8Array; size_px: number; confidence: number; yaw: number | null; roll: number | null; w: number; landmarks_json: string; width: number | null; height: number | null; cluster_id: number | null; label: string | null }[]
-  const assignment = clusterPeople(faces.map((f) => ({
-    emb: f32(f.embedding), sizePx: f.size_px, imageId: f.image_id, score: f.confidence, yaw: f.yaw ?? 0, roll: f.roll ?? 0,
-    eyeRatio: eyeRatio(JSON.parse(f.landmarks_json), f.w, f.width && f.height ? f.width / f.height : 1)
-  })))
+    .all(projectId) as ClusterRow[]
+  return {
+    rows,
+    input: rows.map((f) => ({
+      emb: f32(f.embedding), sizePx: f.size_px, imageId: f.image_id, score: f.confidence, yaw: f.yaw ?? 0, roll: f.roll ?? 0,
+      eyeRatio: eyeRatio(JSON.parse(f.landmarks_json), f.w, f.width && f.height ? f.width / f.height : 1)
+    }))
+  }
+}
+
+export function rebuildPersonClusters(db: Db, projectId: number): number {
+  const { rows, input } = loadClusterInput(db, projectId)
+  return writePersonClusters(db, projectId, rows, clusterPeople(input))
+}
+
+/** Stores a clustering result. User labels survive by majority vote of the faces' previous clusters. */
+export function writePersonClusters(db: Db, projectId: number, faces: ClusterRow[], assignment: number[]): number {
   return transaction(db, () => {
     db.prepare('UPDATE faces SET cluster_id = NULL WHERE project_id = ?').run(projectId)
     db.prepare('DELETE FROM person_clusters WHERE project_id = ?').run(projectId)

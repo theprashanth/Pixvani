@@ -74,6 +74,6 @@ Do the comparison with real numbers before writing pipeline code, record it in *
 
 ## Known issues / follow-ups
 - Similar-shot grouping on pHash alone splits a drifting sequence conservatively (flagged for review). Phase 4 should fix this.
-- Thumbnail cache has no size limit. Grouping runs on the main thread (fine so far; move it to a worker if large projects stall).
+- Thumbnail cache has no size limit. Grouping runs in a worker thread.
 - Speeds so far were measured on synthetic JPEGs only; real-camera and RAW benchmarks are pending (Phase 9).
 - Undo in Selections is one step; full history is Phase 7.

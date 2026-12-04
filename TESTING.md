@@ -14,3 +14,9 @@ Executed spec cases: TC1 (exact duplicates), TC2/TC3 (separate setups — synthe
 - `tests/facesRepo.test.ts`: migration 004 storage, clusters and labels, clear facial data, merge/split locks.
 - `tests/processing.test.ts`: the real pipeline with the real models (installed once to `~/.cache/pixvani-test-models` by the app installer; override with `PIXVANI_TEST_MODELS`).
 - `engine/tests/test_faces.py`: registry pins, unverified files rejected, NMS, analysis of a face-free photo, missing file.
+
+## Headless run report
+`scripts/run-report.mjs` runs the built app on one folder (models, scan, faces, grouping) and writes `report.md`/`report.json` to `PIXVANI_USERDATA/report`: counts, ms/photo per stage, faces-per-photo histogram, groups (review first) with member paths, largest people clusters, warnings. Re-running on the same source resumes.
+```bash
+PIXVANI_SOURCE=<folder> PIXVANI_USERDATA=<scratch dir> PIXVANI_MODEL_SOURCE=~/.cache/pixvani-test-models npx electron scripts/run-report.mjs
+```

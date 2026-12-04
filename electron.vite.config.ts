@@ -10,7 +10,7 @@ export default defineConfig({
     resolve: { alias: { '@shared': shared } },
     build: {
       outDir: 'out/main',
-      rollupOptions: { input: { index: resolve(import.meta.dirname, 'apps/desktop/electron/main.ts') }, external: ['node:sqlite'] }
+      rollupOptions: { input: { index: resolve(import.meta.dirname, 'apps/desktop/electron/main.ts'), groupingWorker: resolve(import.meta.dirname, 'apps/desktop/electron/analysis/groupingWorker.ts') }, external: ['node:sqlite'] }
     }
   },
   preload: {

@@ -225,7 +225,7 @@ scene(200).resize((600, 400)).save(f'{d}/ORIG_small_reencoded.JPG', quality=70)
     const sim = listGroups(db, p.id, { kind: 'similar', offset: 0, limit: 5 })[0]
     const other = sim.members.find((m) => m.imageId !== sim.representativeId)!.imageId
     setRepresentative(db, sim.id, other)
-    pm.group(p.id)
+    await pm.group(p.id)
     const after = listGroups(db, p.id, { kind: 'similar', offset: 0, limit: 5 }).find((g) => g.id === sim.id)
     expect(after).toMatchObject({ id: sim.id, representativeId: other, manual: true })
     expect(groupCounts(db, p.id).exact.groups).toBe(1)
