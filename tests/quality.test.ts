@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import { scoreGroup, type QFace, type QPhoto } from '../apps/desktop/electron/analysis/quality'
+
+const face = (o: Partial<QFace> = {}): QFace => ({ w: 0.1, h: 0.12, sizePx: 120, label: null, eyesFound: true, blinkLeft: 0.05, blinkRight: 0.05, sharpness: 400, clipped: 0, ...o })
+const m = (o: Partial<NonNullable<QPhoto['m']>> = {}) => ({ sharpness: 1500, brightness: 0.5, clippedHighlights: 0.01, crushedShadows: 0.01, noise: 2, ...o })
+const photo = (imageId: number, faces: QFace[], mo: Partial<NonNullable<QPhoto['m']>> = {}): QPhoto => ({ imageId, m: m(mo), faces })
+
+describe('quality scoring (relative within a shot group)', () => {
+  it('one guest blinking in a group photo costs a little; the photo is still scored, not dropped', () => {
+    const group = Array.from({ length: 10 }, () => face())
+    const s = scoreGroup([photo(1, group), photo(2, group.map((f, i) => (i === 3 ? face({ blinkLeft: 0.9, blinkRight: 0.9 }) : f)))])
+    expect(s.get(1)!.rank).toBe(1)
+    expect(s.get(2)!.score).toBeGreaterThan(80)
+    expect(s.get(2)!.reasons[0]).toMatch(/Eyes closed/)
+    expect(s.get(2)!.eyesClosed).toBe(1)
+  })
+
+  it('the bride blinking costs three times as much as a guest', () => {
+    const base = [face({ label: 'bride' }), face()]
+    const brideBlinks = scoreGroup([photo(1, base), photo(2, [face({ label: 'bride', blinkLeft: 0.9, blinkRight: 0.9 }), face()])]).get(2)!
+    const guestBlinks = scoreGroup([photo(1, base), photo(2, [face({ label: 'bride' }), face({ blinkLeft: 0.9, blinkRight: 0.9 })])]).get(2)!
+    expect(100 - brideBlinks.score).toBeGreaterThanOrEqual(3 * (100 - guestBlinks.score) - 1)
+    expect(brideBlinks.profile).toBe('couple')
+  })
+
+  it('when every shot has a blink, the one with the fewest still wins', () => {
+    const blink = face({ blinkLeft: 0.9, blinkRight: 0.9 })
+    const s = scoreGroup([photo(1, [blink, blink, face()]), photo(2, [blink, face(), face()])])
+    expect(s.get(2)!.rank).toBe(1)
+  })
+
+  it('background faces are ignored', () => {
+    const tiny = face({ w: 0.02, h: 0.02, sizePx: 20, blinkLeft: 0.95, blinkRight: 0.95 })
+    const s = scoreGroup([photo(1, [face(), face()]), photo(2, [face(), face(), tiny])])
+    expect(s.get(2)!.score).toBe(100)
+  })
+
+  it('sharpness is relative: a soft frame loses only to its own group', () => {
+    const s = scoreGroup([photo(1, [face()], { sharpness: 600 }), photo(2, [face({ sharpness: 100 })], { sharpness: 150 })])
+    expect(s.get(1)!.score).toBe(100) // 600 would be "low" in absolute terms; here it is the best
+    expect(s.get(2)!.reasons.join(' ')).toMatch(/Faces less sharp/)
+  })
+
+  it('scene (venue) groups weigh overall sharpness and exposure', () => {
+    const s = scoreGroup([photo(1, [], { sharpness: 4000 }), photo(2, [], { sharpness: 2000, clippedHighlights: 0.08 })])
+    expect(s.get(1)!.profile).toBe('scene')
+    expect(s.get(2)!.reasons.some((r) => /highlights/.test(r))).toBe(true)
+  })
+
+  it('a photo without measurements, or a group of one, gets no score', () => {
+    expect(scoreGroup([photo(1, [face()])]).size).toBe(0)
+    expect(scoreGroup([photo(1, [face()]), { imageId: 2, m: null, faces: [] }]).size).toBe(0)
+  })
+
+  it('weights change the ranking: eyes vs sharpness', () => {
+    const a = photo(1, [face({ blinkLeft: 0.7, blinkRight: 0.7 })], { sharpness: 3000 })
+    const b = photo(2, [face()], { sharpness: 1000 })
+    expect(scoreGroup([a, b], { eyes: 2, faceSharpness: 0, sharpness: 0.2, exposure: 1, noise: 0 }).get(2)!.rank).toBe(1)
+    expect(scoreGroup([a, b], { eyes: 0, faceSharpness: 0, sharpness: 2, exposure: 1, noise: 0 }).get(1)!.rank).toBe(1)
+  })
+})

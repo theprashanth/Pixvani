@@ -23,16 +23,12 @@ export const SELECTION_MODES = [
   { id: 'manual', label: 'Manual Review', description: 'Analyse, group and rank only. You make every final choice.' }
 ] as const
 
-export const DEFAULT_QUALITY_WEIGHTS = {
-  eyeOpenness: 20,
-  faceSharpness: 20,
-  focusMotionBlur: 15,
-  faceVisibility: 15,
-  expression: 10,
-  cameraFacing: 8,
-  exposure: 7,
-  composition: 5
-} as const
+/** Phase 5 quality weights (0 = ignore, 1 = normal, up to 3). Scores are relative within a shot group. */
+export const QUALITY_PRESETS = {
+  balanced: { eyes: 1, faceSharpness: 1, sharpness: 1, exposure: 1, noise: 0.5 },
+  portraits: { eyes: 1.6, faceSharpness: 1.3, sharpness: 0.6, exposure: 0.8, noise: 0.3 },
+  technical: { eyes: 0.8, faceSharpness: 1, sharpness: 1.4, exposure: 1.3, noise: 1 }
+} as const satisfies Record<string, import('../types').QualityWeights>
 
 export const DEFAULT_SELECTION_PREFERENCES = {
   removeExactDuplicates: true,

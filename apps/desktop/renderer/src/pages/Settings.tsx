@@ -1,12 +1,14 @@
 import { CircleCheck, CircleX, Download, FolderOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { DEFAULT_QUALITY_WEIGHTS, SELECTION_MODES } from '@shared/constants'
-import type { AppInfo, CacheInfo, ModelInfo, ModelInstallProgress, ThemePreference } from '@shared/types'
+import { QUALITY_PRESETS as WEIGHT_PRESETS, SELECTION_MODES } from '@shared/constants'
+import type { AppInfo, CacheInfo, ModelInfo, ModelInstallProgress, QualityWeights, ThemePreference } from '@shared/types'
 import { Header } from '../components/Header'
 import { Button, Card, ConfirmDialog, Toggle, inputCls } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
+
+const WEIGHT_LABELS: Record<keyof QualityWeights, string> = { eyes: 'Eyes open', faceSharpness: 'Face sharpness', sharpness: 'Overall sharpness', exposure: 'Exposure', noise: 'Noise' }
 
 function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
   return (
@@ -106,7 +108,7 @@ export function Settings() {
               ))}
             </div>
           </Row>
-          <Row label="AI models" hint="Face detection, face recognition and scene similarity">
+          <Row label="AI models" hint="Face detection, face recognition, scene similarity and eye state">
             <div className="space-y-2" data-testid="models">
               {(models ?? []).map((m) => {
                 const p = dl[m.id]
@@ -132,9 +134,21 @@ export function Settings() {
               )}
             </div>
           </Row>
-          <Row label="Default quality weights" hint="Starting values, adjustable in Phase 5">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[13px]">
-              {Object.entries(DEFAULT_QUALITY_WEIGHTS).map(([k, v]) => <div key={k} className="flex justify-between"><span className="text-fg-2">{k.replace(/([A-Z])/g, ' $1').toLowerCase()}</span><span className="font-medium">{v}%</span></div>)}
+          <Row label="Quality weights" hint="How much each measured aspect counts when shots of the same people and moment are compared. A photo is never dropped for one aspect.">
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                {(Object.keys(WEIGHT_PRESETS) as (keyof typeof WEIGHT_PRESETS)[]).map((k) => (
+                  <Button key={k} size="sm" variant={JSON.stringify(prefs?.qualityWeights) === JSON.stringify(WEIGHT_PRESETS[k]) ? 'primary' : 'secondary'} onClick={() => void updatePrefs({ qualityWeights: WEIGHT_PRESETS[k] })}>{k[0].toUpperCase() + k.slice(1)}</Button>
+                ))}
+              </div>
+              {prefs && (Object.keys(WEIGHT_LABELS) as (keyof QualityWeights)[]).map((k) => (
+                <label key={k} className="grid grid-cols-[150px_1fr_36px] items-center gap-3 text-[13px]">
+                  <span className="text-fg-2">{WEIGHT_LABELS[k]}</span>
+                  <input type="range" min={0} max={3} step={0.1} value={prefs.qualityWeights[k]} aria-label={WEIGHT_LABELS[k]}
+                    onChange={(e) => void updatePrefs({ qualityWeights: { ...prefs.qualityWeights, [k]: Number(e.target.value) } })} />
+                  <span className="font-medium text-right">{prefs.qualityWeights[k].toFixed(1)}</span>
+                </label>
+              ))}
             </div>
           </Row>
         </Section>

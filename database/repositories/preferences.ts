@@ -1,3 +1,4 @@
+import { QUALITY_PRESETS } from '../../shared/constants'
 import type { AppPreferences } from '../../shared/types'
 import type { Db } from '../connection'
 
@@ -10,7 +11,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   defaultSourceFolder: null,
   defaultDestinationFolder: null,
   sidebarCollapsed: false,
-  similaritySensitivity: 'balanced'
+  similaritySensitivity: 'balanced',
+  qualityWeights: { ...QUALITY_PRESETS.balanced }
 }
 
 export function getPreferences(db: Db): AppPreferences {

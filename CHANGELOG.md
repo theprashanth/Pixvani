@@ -24,3 +24,12 @@
 - New engine request `analyze_quality`: per-photo sharpness (sharpest tiles and whole frame), brightness, clipping and noise; per-face sharpness, exposure, blink, look-down and smile.
 - Migration 006 (`image_quality` table plus face metric columns) and a resumable "Quality metrics" processing stage between faces and grouping.
 - Scoring will compare shots only within their shot group. One closed eye in a group photo lowers its rank against its own alternatives and never removes a unique photo.
+- Relative quality scoring (`analysis/quality.ts`):
+  - Shots are compared only within their shot group.
+  - Eyes count 3× for the bride and groom; background faces are ignored.
+  - Eye penalty is relative to the group's best shot.
+  - Ties share a rank.
+  - Every point lost has a reason.
+- Selections: quality chip on every photo in similar groups (★ best, eye-off = more closed eyes than the best shot) and quality details with reasons.
+- Settings: weight presets (Balanced, Portraits, Technical) and sliders for the five measured aspects. These replace the static placeholder list, which named aspects that are not measured.
+- Real folder: 98 groups scored; spread within a group 0–59 points.

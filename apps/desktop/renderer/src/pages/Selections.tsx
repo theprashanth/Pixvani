@@ -1,6 +1,6 @@
-import { Ban, Check, Clock, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { Ban, Check, Clock, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
+import type { DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
@@ -13,7 +13,7 @@ const KIND_LABEL: Record<GroupKind, string> = { exact: 'Exact duplicates', ident
 const KIND_HELP: Record<GroupKind, string> = {
   exact: 'Byte-for-byte identical files (same SHA-256). One copy is kept.',
   identical: 'Same picture saved differently (re-encoded, resized or metadata changed). The highest-resolution copy is kept.',
-  similar: 'Repeated shots of the same moment: the same people (matched by face) in the same scene. A new person joining, a different family or a different moment starts a new group. Quality-based best-photo selection arrives in Phases 5–6.'
+  similar: 'Repeated shots of the same moment: the same people (matched by face) in the same scene. A new person joining, a different family or a different moment starts a new group. Each photo shows its quality relative to the other shots in its group (100 = best on everything measured; ★ = best). Automatic best-photo selection arrives in Phase 6.'
 }
 const PAGE = 30
 const LABELS: PersonLabel[] = ['bride', 'groom', 'family', 'friend', 'relative']
@@ -283,6 +283,7 @@ function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect,
         <button onClick={() => onFocus(rep.imageId)} className={cx('relative w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2 flex items-center justify-center', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
           <FaceFrame projectId={projectId} m={rep} faces={faces[rep.imageId] ?? []} className={rep.width && rep.height && rep.width < rep.height ? 'h-full' : 'w-full'} />
           <span className="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full bg-black/60 text-white flex items-center gap-1"><Crown className="size-3" />{keepWord}</span>
+          {rep.quality && <QualityChip q={rep.quality} className="absolute top-2 right-2" />}
           <span className="absolute bottom-0 inset-x-0 px-2 py-1 text-[11px] text-white bg-black/50 truncate text-left">{rep.filename}</span>
         </button>
         <div className="flex-1 min-w-0">
@@ -293,6 +294,7 @@ function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect,
                   {m.hasThumb ? <img loading="lazy" src={thumbUrl(projectId, m.imageId)} alt={m.filename} className="size-full object-cover" /> : <ImageIcon className="size-5 text-muted m-auto" />}
                 </button>
                 {m.exactOf && <span className="absolute top-1 left-1 text-[9px] px-1.5 rounded bg-black/60 text-white">COPY</span>}
+                {m.quality && <QualityChip q={m.quality} className="absolute top-1 left-1" small />}
                 {m.faceCount != null && m.faceCount > 0 && <span className="absolute top-1 right-1 text-[9px] px-1.5 rounded bg-black/60 text-white flex items-center gap-0.5" title={`${m.faceCount} face(s) detected`}><ScanFace className="size-2.5" />{m.faceCount}</span>}
                 {splitting && <input type="checkbox" aria-label="Move to new group" className="absolute bottom-1 left-1 size-4" checked={splitting.includes(m.imageId)} onChange={(e) => setSplitting((s) => (e.target.checked ? [...(s ?? []), m.imageId] : (s ?? []).filter((x) => x !== m.imageId)))} />}
                 {!disabled && !g.dismissed && !splitting && (
@@ -336,6 +338,9 @@ function PhotoDetails({ group, imageId, projectId, faces }: { group: DuplicateGr
         <dt className="text-fg-2">Captured</dt><dd>{m.captureTime ? m.captureTime.replace('T', ' ') : 'Unknown'}</dd>
         <dt className="text-fg-2">Group</dt><dd>{KIND_LABEL[group.kind]}</dd>
         <dt className="text-fg-2">Role</dt><dd>{isRep ? (group.kind === 'similar' ? 'Preview pick' : 'Kept copy') : m.exactOf ? 'Exact copy of another member' : 'Alternative'}</dd>
+        {m.quality && <><dt className="text-fg-2">Quality in group</dt><dd>{m.quality.score}/100 · #{m.quality.rank} of {group.members.filter((x) => x.quality).length}{m.quality.rank === 1 ? ' (best measured)' : ''}
+          <span className="block text-[11px] text-muted">{m.quality.reasons.length ? m.quality.reasons.join(' · ') : 'Nothing worse than the other shots'}</span>
+          <span className="block text-[11px] text-muted">Profile: {m.quality.profile === 'couple' ? 'couple (bride & groom count 3×)' : m.quality.profile === 'scene' ? 'venue / scene' : 'people'}</span></dd></>}
         <dt className="text-fg-2">Visual difference</dt><dd>{m.phashDistance != null ? `${m.phashDistance}/64 from the ${group.kind === 'similar' ? 'preview pick' : 'kept copy'}` : '—'}</dd>
         <dt className="text-fg-2">Faces</dt><dd>{m.faceCount == null ? <span className="text-muted">Not analysed</span> : `${m.faceCount} detected${faces.some((f) => f.clusterId) ? ` · ${new Set(faces.filter((f) => f.clusterId).map((f) => f.clusterId)).size} recurring` : ''}`}</dd>
         <dt className="text-fg-2">Quality score</dt><dd className="text-muted">Measured in Phase 5</dd>
@@ -372,5 +377,16 @@ function MomentCard({ m, projectId }: { m: Moment; projectId: number }) {
         })}
       </div>
     </Card>
+  )
+}
+
+/** Relative quality within the shot group: 100 = best on everything measured. Never a reason to drop a photo on its own. */
+function QualityChip({ q, className, small }: { q: QualityScore; className?: string; small?: boolean }) {
+  const best = q.rank === 1
+  return (
+    <span className={cx('rounded-full flex items-center gap-0.5 text-white', small ? 'text-[9px] px-1.5' : 'text-[11px] px-2 py-0.5', best ? 'bg-success' : q.score < 70 ? 'bg-warning' : 'bg-black/60', className)}
+      title={`Quality ${q.score}/100, #${q.rank} in this group${q.reasons.length ? '\n' + q.reasons.join('\n') : ''}`}>
+      {best && <Star className={small ? 'size-2.5' : 'size-3'} />}{q.score}{q.eyesClosed > 0 && <EyeOff className={small ? 'size-2.5 ml-0.5' : 'size-3 ml-0.5'} />}
+    </span>
   )
 }

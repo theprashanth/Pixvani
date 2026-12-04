@@ -132,6 +132,7 @@ export interface AppPreferences {
   defaultDestinationFolder: string | null
   sidebarCollapsed: boolean
   similaritySensitivity: SimilaritySensitivity
+  qualityWeights: QualityWeights
 }
 
 export interface AppInfo {
@@ -218,7 +219,7 @@ export interface DuplicateGroup {
   manual: boolean
   dismissed: boolean
   metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean; sequence?: boolean }
-  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null }[]
+  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null; quality?: QualityScore | null }[]
 }
 
 export interface DuplicateSummary {
@@ -248,3 +249,9 @@ export interface ModelInstallProgress { modelId: string; received: number; total
 export interface MomentPhoto { imageId: number; filename: string; captureTime: string | null; hasThumb: boolean; faceCount: number | null; groupId: number | null; isGroupPick: boolean }
 /** Consecutive photos of one scene shot without a long pause (e.g. one ritual step). Contains shot groups and single photos. */
 export interface Moment { id: number; startTime: string; endTime: string; photoCount: number; groupCount: number; photos: MomentPhoto[] }
+
+/** Phase 5: how much each measured aspect counts when shots of one group are compared. 0 = ignore, 1 = normal. */
+export interface QualityWeights { eyes: number; faceSharpness: number; sharpness: number; exposure: number; noise: number }
+export type QualityProfile = 'couple' | 'people' | 'scene'
+/** Relative quality of one photo within its shot group (100 = best on every measured aspect). eyesClosed = main people with closed eyes beyond the best shot. */
+export interface QualityScore { score: number; rank: number; profile: QualityProfile; reasons: string[]; eyesClosed: number }

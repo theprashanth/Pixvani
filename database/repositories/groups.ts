@@ -1,3 +1,5 @@
+import { scoreGroup, type QFace, type QPhoto } from '../../apps/desktop/electron/analysis/quality'
+import { getPreferences } from './preferences'
 import type { DuplicateGroup, GroupKind } from '../../shared/types'
 import type { DupGroup, DupItem } from '../../apps/desktop/electron/analysis/duplicates'
 import { transaction, type Db } from '../connection'
@@ -51,16 +53,26 @@ export function listGroups(db: Db, projectId: number, opts: { kind?: GroupKind |
   return rows.map((r) => hydrateGroup(db, r))
 }
 
+/** Measured quality inputs for a set of photos (Phase 5). */
+export function loadQualityPhotos(db: Db, imageIds: number[]): QPhoto[] {
+  const json = JSON.stringify(imageIds)
+  const ms = new Map((db.prepare(`SELECT image_id id, sharpness, brightness, clipped_highlights clippedHighlights, crushed_shadows crushedShadows, noise FROM image_quality WHERE image_id IN (SELECT value FROM json_each(?))`).all(json) as unknown as (NonNullable<QPhoto['m']> & { id: number })[]).map((r) => [r.id, r]))
+  const fs = db.prepare(`SELECT f.image_id id, f.w, f.h, f.size_px sizePx, c.label, f.eyes_found eyesFound, f.blink_left blinkLeft, f.blink_right blinkRight, f.q_sharpness sharpness, f.q_clipped clipped
+    FROM faces f LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.image_id IN (SELECT value FROM json_each(?))`).all(json) as unknown as (QFace & { id: number })[]
+  return imageIds.map((id) => ({ imageId: id, m: ms.get(id) ?? null, faces: fs.filter((f) => f.id === id).map((f) => ({ ...f, eyesFound: !!f.eyesFound })) }))
+}
+
 function hydrateGroup(db: Db, r: GroupRow): DuplicateGroup {
   const members = db.prepare(`SELECT i.id imageId, i.filename, i.rel_path relPath, i.size_bytes sizeBytes, i.width, i.height, i.capture_time captureTime,
       i.thumb_path IS NOT NULL hasThumb, i.face_count faceCount, m.phash_distance phashDistance, m.exact_of_image_id exactOf
     FROM similarity_group_members m JOIN images i ON i.id = m.image_id WHERE m.group_id = ?
     ORDER BY i.capture_time IS NULL, i.capture_time, i.rel_path`).all(r.id) as unknown as DuplicateGroup['members']
+  const scores = r.kind === 'similar' ? scoreGroup(loadQualityPhotos(db, members.map((m) => m.imageId)), getPreferences(db).qualityWeights) : new Map()
   return {
     id: r.id, kind: r.kind as GroupKind, representativeId: r.representative_image_id, confidence: r.confidence,
     confidenceLabel: r.confidence_label as DuplicateGroup['confidenceLabel'], needsReview: !!r.needs_review, manual: !!r.manual, dismissed: !!r.dismissed,
     metrics: r.metrics_json ? JSON.parse(r.metrics_json) : {},
-    members: members.map((m) => ({ ...m, hasThumb: !!m.hasThumb }))
+    members: members.map((m) => ({ ...m, hasThumb: !!m.hasThumb, quality: scores.get(m.imageId) ?? null }))
   }
 }
 
