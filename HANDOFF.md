@@ -1,4 +1,4 @@
-# Pixvani — Session Handoff (Phase 5 in progress)
+# Pixvani — Session Handoff (Phase 5 nearly done)
 
 _Last updated: 2026-12-04. Read this first when continuing in a new session._
 
@@ -12,16 +12,27 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
      - Face-set matching, so different families are never merged just because the couple appears in both.
      - People panel, merge and split, RAW twins, bursts.
      - **Moments** layer: time + scene, e.g. one ritual step.
-- **Phase 5 (quality) is in progress.** Done:
+- **Phase 5 (quality) is nearly done.** Done:
   - Eye-state model compared on 235 hand-labelled real faces: MediaPipe Face Landmarker AUC 0.83. User approved it; Apache-2.0, confirmed in Google's model cards.
   - Engine `analyze_quality` and the "Quality metrics" processing stage. Migration 006 stores per-photo and per-face measurements.
   - Relative scoring in `apps/desktop/electron/analysis/quality.ts`: within a shot group only, couple counts 3×, background faces ignored, eye penalty relative to the group's best shot.
   - Quality chips in Selections (★ = best, eye-off = more closed eyes than the best shot), reasons in photo details, weight presets and sliders in Settings.
-- **Next for Phase 5:**
-  1. User validation: compare tool is built: `scripts/quality-pairs.mjs` (`export` writes a self-contained labelling page with 60 pairs from shot groups, spread over score gaps; `score` reports agreement and lists disagreements with reasons; optional weights JSON for tuning). Result (10060220, 60 pairs, 2026-12-04): user said "same" on 30; on the other 30 the scorer agreed 22/28 = 79% (2 scorer ties). Weight sweep changed it by ±1 pair only (eyes 0.5: 81%, eyes 0.5 + face 1.5: 82%); eyes 0 drops to 63%, so the eye signal is real. Defaults kept: 28 pairs cannot justify a change. Misses: 4 of 6 are a closed-eye penalty the user overrode (expression/moment beats a blink); re-check with a second labelling round on 10160220 before tuning. The page embeds photos: keep it outside the repo.
-  2. Run the second real folder `~/Downloads/DCIM/10160220` (1,555 files, 33 GB): done 2026-12-04: 24.5 min, 0 unreadable, 19,143 faces, 338 shot groups (1,371 photos), 138 needed review (41%). **Fixed 2026-12-04:** 134 of them were "face uncertain" only because crowd tolerance was used, which a crowded wedding needs in almost every group. Crowd matches are now uncertain only when an unmatched clear face is ≥ `CROWD_LEAD_UNCERTAIN` (0.8) of the photo's largest face (`faces.ts`, `unmatchedLead`). Review: 10160220 41% → 12%, 10060220 24% → 11%; the groups themselves are unchanged. Checked by eye: mid-size unmatched faces were background guests. **Stage group photos fixed 2026-12-04:** in wide shots, small faces of *different* guests clear the plain match threshold (0.3–0.5), so new guests with the couple were merged. A crowd-size match (≥ 8 faces) now needs ≥ `CROWD_STRONG_SHARE` (0.65) of faces matched at ≥ 0.6 similarity, unless the frames are ≤ 10 s apart (bursts, where people bow/turn). Measured: different stage groups 0.19–0.50, real crowd bursts 0.76–0.95. 10160220: 338 → 349 groups, review 12% → 9%; 23 old groups changed, all checked splits were different guest sets or scenes. 10060220: 2 wrong pairs ungrouped.
-  3. Venue/décor profile check: scene groups use overall sharpness and exposure; verify on mandapam, flex banner and entrance shots.
-- **Then Phase 6 (selection):** pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept. A blink only lowers rank. The user wants to keep more than one shot of a group sometimes ("keep both" in the pair labels): Phase 6 must allow several keepers per group (manual, and possibly automatic when shots differ in expression or gesture).
+  - **User validation** with `scripts/quality-pairs.mjs` (`export` → labelling page of 60 pairs from shot groups: full-res originals via file:// + enlarged main-face crops; keys 1/2 better, 0 same, 3 keep both. `score` → agreement, disagreements with reasons, optional weights JSON). Labels are in `~/Downloads/labels.json` (round 1, thumbnails only, eyes hard to see) and `~/Downloads/labels-faces.json` (round 2, use this one).
+    - Round 2 (10060220): 31 decisive, 15 same, **14 keep both** (score gaps up to 59). Agreement 21/29 = 72%. No weight or eye-size threshold moved it more than ±2 pairs; eyes = 0 is worse. **Defaults kept.**
+    - Misses are mostly the user preferring a moment over a measured defect (e.g. group 344: ~20 faces at 25–46 px, where looking down reads as half-closed eyes).
+    - Conclusion: the score is a fair tie-breaker, not a discard signal.
+  - **Second real folder 10160220** (1,555 files, 35 GB, 99 RAW): 24.5 min, 0 unreadable, 19,143 faces (most photos 11+ faces).
+  - **Review-rate fix:** crowd matches are "face uncertain" only when an unmatched clear face is ≥ `CROWD_LEAD_UNCERTAIN` (0.8) of the photo's largest face (`faces.ts`, `unmatchedLead`). Before, any crowd tolerance flagged the group.
+  - **Stage group photos fix:** in wide shots, small faces of *different* guests clear the plain match threshold (0.3–0.5), so new guests with the couple were merged. A crowd-size match (≥ 8 faces) now needs ≥ `CROWD_STRONG_SHARE` (0.65) of faces matched at ≥ `CROWD_STRONG_SIM` (0.6), unless the frames are ≤ 10 s apart (`CROWD_BURST_MS` in `duplicates.ts`; bursts where people bow/turn). Measured: different stage groups 0.19–0.50, real bursts 0.76–0.95.
+  - Result: 10160220 338 → 349 groups, review 41% → 9%; 10060220 review 24% → 11%. Every changed group checked by eye was a correct split.
+- **Next for Phase 5 (last item): venue/décor check.** Scene groups (no people) are scored only on overall sharpness and exposure. Pull the `profile === 'scene'` groups from both folders, compare the scorer's best pick with the others by eye (mandapam, flex banners, entrance, stage décor), and adjust `P.sceneHalving` / exposure terms if it prefers the wrong shot. Known risk: detailed décor measures sharp, so a busy, slightly off framing may win over a clean one.
+- **Then Phase 6 (selection):**
+  - Pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept.
+  - Use the score to rank and break ties; **never drop a photo on score alone**. A blink only lowers rank.
+  - Allow **several keepers per group** (user chose "keep both" on 14/60 pairs): manual in Selections; possibly automatic when shots differ in expression or gesture.
+  - Copy selected originals to the destination folder (sources never modified).
+- **Optional:** second labelling round on 10160220 to double the evidence before Phase 6 relies on the scores (`node scripts/quality-pairs.mjs export <userData> <out.html>`).
+- **Scratch data is per session.** Previous runs lived in a session scratchpad and may be gone. To recreate them, re-run `scripts/run-report.mjs` for each folder into a new `PIXVANI_USERDATA` (about 25 min for 10160220; 10060220 is smaller). A re-run resumes pending stages.
 - The spec is "Pixvani Master Development Specification v3.0" (summary: [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). No fake results, no source modification, everything local, commercial licences only.
 - Pushed to `theprashanth/Pixvani` up to e3ff512 only. Later commits are local. **Push only when the user asks.**
 
@@ -30,7 +41,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
 npm install
 npm run engine:setup        # engine/.venv (numpy, opencv, pillow, rawpy, pillow-heif, onnxruntime, mediapipe)
 npm run dev                 # or: npm run build && npm start
-npm test                    # 60 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
+npm test                    # 62 TS tests; installs models into ~/.cache/pixvani-test-models on first run (internet once)
 npm run test:engine         # 22 Python tests
 npm run typecheck
 ```
