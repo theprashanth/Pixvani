@@ -1,8 +1,8 @@
 import { Download, FileSpreadsheet, FileText, FolderOpen, Pause, Play, TriangleAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import type { ExportPlan, ExportProgress, ExportRecord } from '@shared/types'
+import type { ExportOptions, ExportPlan, ExportProgress, ExportRecord } from '@shared/types'
 import { Header } from '../components/Header'
-import { Button, Card, ConfirmDialog, EmptyState, ProgressBar } from '../components/ui'
+import { Button, Card, ConfirmDialog, EmptyState, ProgressBar, Toggle } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount, formatDate } from '../lib/format'
@@ -23,6 +23,7 @@ export function Exports() {
   const [live, setLive] = useState<ExportProgress | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const [opts, setOpts] = useState<ExportOptions>({ xmpSidecars: true, xmpEmbed: false })
   const px = api()
 
   const load = useCallback(async () => {
@@ -82,7 +83,7 @@ export function Exports() {
             ) : resumable ? (
               <div>
                 <div className="flex items-center gap-2 text-[14px] font-semibold"><TriangleAlert className="size-4 text-warning" />An export of this project is unfinished</div>
-                <p className="text-[13px] text-fg-2 mt-1">{formatCount(resumable.copied + resumable.skipped)} of {formatCount(resumable.total)} photos copied to <span className="break-all">{resumable.folder}</span>.{resumable.error && ` ${resumable.error}.`} Resuming copies only what is left{resumable.failed ? ` and retries the ${resumable.failed} that failed` : ''}.</p>
+                <p className="text-[13px] text-fg-2 mt-1">{formatCount(resumable.copied + resumable.skipped)} of {formatCount(resumable.total)} photos copied to <span className="break-all">{resumable.folder}</span>.{resumable.error && ` ${resumable.error}.`} Resuming copies only what is left{resumable.failed ? ` and retries the ${resumable.failed} that failed` : ''}{resumable.xmpSidecars || resumable.xmpEmbed ? `, with the same Lightroom metadata (${[resumable.xmpSidecars && 'RAW sidecars', resumable.xmpEmbed && 'in JPEG copies'].filter(Boolean).join(', ')})` : ''}.</p>
                 <div className="flex gap-2 mt-3">
                   <Button icon={<Play className="size-4" />} loading={busy} disabled={!!running} onClick={() => void go(() => call(px.exports.start(projectId, resumable.id)))}>Resume export</Button>
                 </div>
@@ -98,10 +99,18 @@ export function Exports() {
                   <li>A report of every photo (kept or not, and why) is written beside the copies as HTML and CSV.</li>
                   {plan.freeBytes != null && <li>Free space on the destination: {formatBytes(plan.freeBytes)}.</li>}
                 </ul>
+                <div className="mt-4 border-t border-line pt-3" data-testid="export-lightroom">
+                  <div className="text-[13px] font-semibold mb-1">Lightroom metadata</div>
+                  <p className="text-[12px] text-muted mb-1">Favourites get 5 stars, photos worth a check a yellow label, and every copy gets keywords for its people and shot group.</p>
+                  <Toggle checked={opts.xmpSidecars} onChange={(v) => setOpts((o) => ({ ...o, xmpSidecars: v }))} label="Lightroom sidecars for RAW files"
+                    description="Writes a small .xmp file beside each RAW copy (CR2, NEF, ARW…). An .xmp already in the folder is never replaced." />
+                  <Toggle checked={opts.xmpEmbed} onChange={(v) => setOpts((o) => ({ ...o, xmpEmbed: v }))} label="Write Lightroom metadata into JPEG copies"
+                    description="Lightroom ignores sidecars for JPEG, so this writes into the copies. The originals are unchanged; each copy differs only by its XMP block and is checked against the original. Photos that already have a rating, label or keywords are left as they are." />
+                </div>
                 {plan.problems.map((p) => <div key={p} className="mt-3 text-[13px] text-error flex gap-2"><TriangleAlert className="size-4 shrink-0" />{p}</div>)}
                 {plan.warnings.map((w) => <div key={w} className="mt-2 text-[12px] text-warning">{w}</div>)}
                 <Button className="mt-4" icon={<Download className="size-4" />} loading={busy} disabled={plan.problems.length > 0 || !!running}
-                  onClick={() => void go(() => call(px.exports.start(projectId)))}>Export {formatCount(plan.count)} photos</Button>
+                  onClick={() => void go(() => call(px.exports.start(projectId, undefined, opts)))}>Export {formatCount(plan.count)} photos</Button>
                 {running && <p className="text-[12px] text-muted mt-2">Another export is running; one export runs at a time.</p>}
               </div>
             )}

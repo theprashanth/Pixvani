@@ -87,7 +87,7 @@ const api: PixvaniApi = {
   },
   exports: {
     plan: (id) => invoke(IPC.exportPlan, id),
-    start: (id, resumeId) => invoke(IPC.exportStart, id, resumeId),
+    start: (id, resumeId, options) => invoke(IPC.exportStart, id, resumeId, options),
     pause: () => invoke(IPC.exportPause),
     cancel: () => invoke(IPC.exportCancel),
     active: () => invoke(IPC.exportActive),

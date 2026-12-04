@@ -231,6 +231,15 @@ export type ExportStatus = 'running' | 'paused' | 'done' | 'failed' | 'cancelled
 export interface ExportRecord {
   id: number; projectId: number; folder: string; mode: SelectionMode; status: ExportStatus; total: number; totalBytes: number
   copied: number; skipped: number; failed: number; reportCsv: string | null; reportHtml: string | null; error: string | null; startedAt: string; finishedAt: string | null
+  /** Lightroom metadata options this export was started with (kept for a resume). */
+  xmpSidecars: boolean; xmpEmbed: boolean
+}
+/** Lightroom metadata on export. Originals are never changed; only the copies and new .xmp files are written. */
+export interface ExportOptions {
+  /** An .xmp sidecar beside each proprietary RAW copy (CR2, NEF, ARW, …). */
+  xmpSidecars: boolean
+  /** XMP written into the JPEG copies (Lightroom ignores sidecars for JPEG). */
+  xmpEmbed: boolean
 }
 export interface ExportProgress {
   exportId: number; projectId: number; state: ExportStatus | 'pausing' | 'cancelling' | 'disconnected'

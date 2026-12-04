@@ -79,7 +79,7 @@ describe('export manager (migration 011)', () => {
 
   it('guards CSV cells against spreadsheet formulas', () => {
     const csv = reportCsv({ generatedAt: '', folder: '', mode: 'strict', totals: { photos: 1, kept: 1, leftOut: 0, undecided: 0, copied: 0, skipped: 0, failed: 0, bytes: 0 },
-      rows: [{ file: '=HYPERLINK("x")', path: 'a,b', captured: '', decision: 'kept', byYou: false, review: false, reason: 'r', group: '', score: '', favourite: false, exported: '', exportedAs: '', sha256: '', error: '' }] })
+      rows: [{ file: '=HYPERLINK("x")', path: 'a,b', captured: '', decision: 'kept', byYou: false, review: false, reason: 'r', group: '', score: '', favourite: false, exported: '', exportedAs: '', lightroom: '', sha256: '', error: '' }] })
     expect(csv).toContain(`"'=HYPERLINK(""x"")","a,b"`)
   })
 })

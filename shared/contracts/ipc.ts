@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -63,7 +63,7 @@ export interface PixvaniApi {
     active(): Promise<Result<ProcessingProgress | null>>
     summary(projectId: number): Promise<Result<ProjectScanSummary>>
     log(projectId: number): Promise<Result<JobEvent[]>>
-    images(projectId: number, opts: { offset: number; limit: number; status?: ImageSummary['metaStatus'] }): Promise<Result<ImageSummary[]>>
+    images(projectId: number, opts: { offset: number; limit: number; status?: ImageSummary['metaStatus'] | 'problem' }): Promise<Result<ImageSummary[]>>
     onProgress(cb: (p: ProcessingProgress) => void): () => void
     onLog(cb: (e: JobEvent) => void): () => void
   }
@@ -110,8 +110,8 @@ export interface PixvaniApi {
   exports: {
     /** What an export would copy now, where, and any problems (space, permissions). */
     plan(projectId: number): Promise<Result<ExportPlan>>
-    /** Starts a new export, or resumes the given unfinished one. */
-    start(projectId: number, resumeId?: number): Promise<Result<ExportRecord>>
+    /** Starts a new export, or resumes the given unfinished one (which keeps its own metadata options). */
+    start(projectId: number, resumeId?: number, options?: ExportOptions): Promise<Result<ExportRecord>>
     pause(): Promise<Result<true>>
     cancel(): Promise<Result<true>>
     active(): Promise<Result<ExportProgress | null>>

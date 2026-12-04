@@ -9,7 +9,7 @@ import { exportRows, getExport } from '../../../../database/repositories/exports
 
 export interface ReportRow {
   file: string; path: string; captured: string; decision: string; byYou: boolean; review: boolean; reason: string
-  group: string; score: string; favourite: boolean; exported: string; exportedAs: string; sha256: string; error: string
+  group: string; score: string; favourite: boolean; exported: string; exportedAs: string; lightroom: string; sha256: string; error: string
 }
 export interface Report {
   generatedAt: string; folder: string; mode: string
@@ -29,7 +29,7 @@ export function buildReport(db: Db, projectId: number, exportId: number): Report
       decision: p.selection.decision === 'keep' ? 'kept' : p.selection.decision === 'reject' ? 'left out' : 'undecided',
       byYou: !p.selection.auto, review: p.selection.review, reason: p.selection.reason,
       group: p.groupId != null ? `${p.groupKind} #${p.groupId} (${p.groupSize})` : '', score: p.score != null ? String(p.score) : '', favourite: p.favourite,
-      exported: x ? (x.status === 'copied' ? 'copied' : x.status === 'skipped' ? 'already there' : x.status) : '', exportedAs: x?.finalRel ?? '', sha256: x?.sha256 ?? '', error: x?.error ?? ''
+      exported: x ? (x.status === 'copied' ? 'copied' : x.status === 'skipped' ? 'already there' : x.status) : '', exportedAs: x?.finalRel ?? '', lightroom: lightroomCell(x?.meta ?? null), sha256: x?.sha256 ?? '', error: x?.error ?? ''
     }
   })
   const n = (f: (r: ReportRow) => boolean) => rows.filter(f).length
@@ -41,8 +41,16 @@ export function buildReport(db: Db, projectId: number, exportId: number): Report
   }
 }
 
+/** export_items.meta → report text. */
+export function lightroomCell(meta: string | null): string {
+  if (!meta || meta === 'none') return ''
+  if (meta === 'sidecar') return '.xmp sidecar'
+  if (meta === 'embedded') return 'in the JPEG copy'
+  return meta.startsWith('skipped: ') ? `not written: ${meta.slice(9)}` : meta
+}
+
 const HEAD: [keyof ReportRow, string][] = [['file', 'File'], ['path', 'Source path'], ['captured', 'Captured'], ['decision', 'Decision'], ['byYou', 'Chosen by you'], ['review', 'Worth a check'],
-  ['reason', 'Reason'], ['group', 'Group'], ['score', 'Quality in group'], ['favourite', 'Favourite'], ['exported', 'Export'], ['exportedAs', 'Exported as'], ['sha256', 'SHA-256'], ['error', 'Error']]
+  ['reason', 'Reason'], ['group', 'Group'], ['score', 'Quality in group'], ['favourite', 'Favourite'], ['exported', 'Export'], ['exportedAs', 'Exported as'], ['lightroom', 'Lightroom metadata'], ['sha256', 'SHA-256'], ['error', 'Error']]
 
 const cell = (v: unknown) => (typeof v === 'boolean' ? (v ? 'yes' : '') : String(v ?? ''))
 
@@ -68,7 +76,7 @@ tr.o td{color:#888}tr.u td:nth-child(4){color:#b26a00}tr.k td:nth-child(4){color
 </style></head><body>
 <h1>${esc(projectName)}</h1><p>Pixvani selection report · ${esc(r.generatedAt.slice(0, 16).replace('T', ' '))} UTC · mode: ${esc(r.mode)} · exported to ${esc(r.folder)}</p>
 <div class="st">${stat('photos analysed', t.photos)}${stat('kept', t.kept)}${stat('left out', t.leftOut)}${t.undecided ? stat('undecided', t.undecided) : ''}${stat('copied', t.copied)}${t.skipped ? stat('already in folder', t.skipped) : ''}${stat('could not be copied', t.failed)}${stat('exported size', gb(t.bytes))}</div>
-<p>Nothing was deleted or changed in the source folders. Every copy was checked against its original (SHA-256; listed in the CSV report).</p>
+<p>Nothing was deleted or changed in the source folders. Every copy was checked against its original (SHA-256 of the original; listed in the CSV report). A JPEG copy with Lightroom metadata differs from its original only by its XMP block: with that block put back as it was, it matches the original's SHA-256.</p>
 <input id="q" placeholder="Filter by file, decision or reason…" oninput="for(const tr of document.querySelectorAll('tbody tr'))tr.hidden=!tr.textContent.toLowerCase().includes(this.value.toLowerCase())">
 <table><thead><tr>${HEAD.filter(([k]) => k !== 'sha256').map(([, h]) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
 ${rows}

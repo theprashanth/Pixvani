@@ -235,7 +235,7 @@ export function registerHandlers(ctx: HandlerContext) {
   handle(IPC.procImages, (id: unknown, opts: unknown) => {
     const o = z.object({
       offset: z.number().int().min(0), limit: z.number().int().min(1).max(500),
-      status: z.enum(['pending', 'done', 'failed', 'unsupported', 'missing']).optional()
+      status: z.enum(['pending', 'done', 'failed', 'unsupported', 'missing', 'problem']).optional()
     }).parse(opts)
     return listImages(db, v.id.parse(id), o)
   })
@@ -301,13 +301,14 @@ export function registerHandlers(ctx: HandlerContext) {
   // Phase 8 export: copies kept originals into the project's destination (already authorised when the project was created).
   const ex = ctx.exporter
   handle(IPC.exportPlan, (id: unknown) => ex.plan(v.id.parse(id)))
-  handle(IPC.exportStart, async (id: unknown, resumeId: unknown) => {
+  handle(IPC.exportStart, async (id: unknown, resumeId: unknown, options: unknown) => {
     const pid = v.id.parse(id)
     if (proc.active()?.projectId === pid) throw new Error('Wait for processing of this project to finish first.')
     const p = getProject(db, pid)
     if (!p) throw new Error('Project not found')
     await roots.assert(p.destinationPath)
-    return ex.start(pid, resumeId == null ? undefined : v.id.parse(resumeId))
+    const opts = options == null ? undefined : z.object({ xmpSidecars: z.boolean(), xmpEmbed: z.boolean() }).strict().parse(options)
+    return ex.start(pid, resumeId == null ? undefined : v.id.parse(resumeId), opts)
   })
   handle(IPC.exportPause, () => { ex.pause(); return true as const })
   handle(IPC.exportCancel, () => { ex.cancel(); return true as const })

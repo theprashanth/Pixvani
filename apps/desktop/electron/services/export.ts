@@ -6,24 +6,28 @@
  * - Nothing in the destination is overwritten: an identical file already there counts as exported ("skipped"), a
  *   different file with the same name makes the copy "name (2).ext".
  * - Progress is stored per photo (migration 011), so a paused, failed or interrupted export resumes where it stopped.
+ * - Lightroom metadata (migration 012, options per export): an .xmp sidecar beside each proprietary RAW copy, and
+ *   optionally XMP written into the JPEG copies. An embedded copy is only kept if putting its old XMP segment back
+ *   gives bytes with the original's SHA-256, so the copy differs from the original by that one segment only.
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { access, mkdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
-import type { ExportPlan, ExportProgress, ExportRecord } from '@shared/types'
+import type { ExportOptions, ExportPlan, ExportProgress, ExportRecord, PersonLabel } from '@shared/types'
 import type { Db } from '../../../../database/connection'
 import { getProject } from '../../../../database/repositories/projects'
-import { computeSelection, projectMode } from '../../../../database/repositories/selection'
+import { computeSelection, listReviewPhotos, projectMode } from '../../../../database/repositories/selection'
 import {
   createExport, doneBytes, finishItem, getExport, pendingItems, resumableExport, retryFailed, setExportStatus
 } from '../../../../database/repositories/exports'
 import { validateDestination } from './destination'
 import { isWithin } from './paths'
 import { buildReport, reportCsv, reportHtml } from './reports'
+import { embedXmpInJpeg, isJpeg, needsSidecar, restoreJpeg, sidecarRel, sidecarXmp, type EmbedResult, type PhotoMeta } from './xmp'
 
 export const REPORT_CSV = 'Pixvani report.csv'
 export const REPORT_HTML = 'Pixvani report.html'
@@ -54,10 +58,19 @@ export function exportFolderName(projectName: string): string {
   return `${clean} – Pixvani selection`
 }
 
-export interface CopyResult { status: 'copied' | 'skipped'; finalRel: string; sha256: string }
+export interface CopyResult {
+  status: 'copied' | 'skipped'; finalRel: string; sha256: string
+  /** Set when a transform was given: whether the copy carries it, or why not. */
+  embedded?: boolean; note?: string
+}
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
-/** Copies one original into root/rel with verification. Never overwrites an existing file. */
-export async function copyVerified(src: string, root: string, rel: string): Promise<CopyResult> {
+/**
+ * Copies one original into root/rel with verification. Never overwrites an existing file.
+ * `transform` (JPEG XMP) changes the copy only: its result must restore to the original's SHA-256, or the copy is
+ * written unchanged. An existing file counts as already exported if it matches the plain or the transformed bytes.
+ */
+export async function copyVerified(src: string, root: string, rel: string, transform?: (buf: Buffer) => EmbedResult): Promise<CopyResult> {
   const target = path.join(root, ...rel.split('/'))
   if (!isWithin(target, root)) throw new Error('Path escapes the export folder')
   await mkdir(path.dirname(target), { recursive: true })
@@ -68,22 +81,64 @@ export async function copyVerified(src: string, root: string, rel: string): Prom
     await pipeline(createReadStream(src), new Transform({ transform(c, _e, cb) { h.update(c); cb(null, c) } }), createWriteStream(part, { flags: 'w' }))
     const srcHash = h.digest('hex')
     if ((await hashFile(part)) !== srcHash) throw new Error('Copy verification failed: the copy differs from the original (checksum mismatch).')
+    let embedded: boolean | undefined, note: string | undefined, embHash: string | null = null, embSize = -1
+    if (transform) {
+      const buf = await readFile(part)
+      const r = transform(buf)
+      if (!r.ok) { embedded = false; note = `skipped: ${r.reason}` }
+      else if (sha(restoreJpeg(r.buf, r)) !== srcHash) { embedded = false; note = 'skipped: the metadata could not be added safely' }
+      else {
+        embHash = sha(r.buf); embSize = r.buf.length
+        await writeFile(part, r.buf)
+        if ((await hashFile(part)) !== embHash) throw new Error('Copy verification failed: the copy with metadata could not be written correctly.')
+        embedded = true
+      }
+    }
+    const extra = transform ? { embedded, note } : {}
+    const relOf = (f: string) => path.relative(root, f).split(path.sep).join('/')
     let final = target
     for (let n = 2; await exists(final); n++) {
       const fs = await stat(final)
-      if (fs.size === st.size && (await hashFile(final)) === srcHash) {
-        await rm(part, { force: true })
-        return { status: 'skipped', finalRel: path.relative(root, final).split(path.sep).join('/'), sha256: srcHash }
+      if (fs.size === st.size || fs.size === embSize) {
+        const h = await hashFile(final)
+        // Already there: from an earlier run (plain or with metadata) or a crash before progress was saved.
+        if (h === srcHash || (embHash && h === embHash)) {
+          await rm(part, { force: true })
+          return { status: 'skipped', finalRel: relOf(final), sha256: srcHash, ...(transform ? { embedded: h === embHash, note: h === embHash ? undefined : 'skipped: an identical copy without metadata was already there' } : {}) }
+        }
       }
       final = withSuffix(target, n)
     }
     await utimes(part, st.atime, st.mtime)
     await rename(part, final)
-    return { status: 'copied', finalRel: path.relative(root, final).split(path.sep).join('/'), sha256: srcHash }
+    return { status: 'copied', finalRel: relOf(final), sha256: srcHash, ...extra }
   } catch (e) {
     await rm(part, { force: true }).catch(() => undefined)
     throw e
   }
+}
+
+/** Writes the .xmp sidecar for a RAW copy. Never overwrites: an identical file is fine, a different one is left alone. */
+export async function writeSidecar(root: string, copyRel: string, xml: string): Promise<string> {
+  const target = path.join(root, ...sidecarRel(copyRel).split('/'))
+  if (!isWithin(target, root)) throw new Error('Path escapes the export folder')
+  try {
+    await writeFile(target, xml, { flag: 'wx' })
+    return 'sidecar'
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return `skipped: ${(e as Error).message}`
+    return (await readFile(target, 'utf8')) === xml ? 'sidecar' : 'skipped: a different .xmp file is already there'
+  }
+}
+
+/** Per-photo metadata for Lightroom: favourite, worth a check, people and shot group. */
+export function photoMeta(db: Db, projectId: number): Map<number, PhotoMeta> {
+  const people = new Map<number, PersonLabel[]>()
+  for (const r of db.prepare(`SELECT DISTINCT f.image_id id, c.label FROM faces f JOIN person_clusters c ON c.id = f.cluster_id
+    JOIN images i ON i.id = f.image_id WHERE i.project_id = ? AND c.label IS NOT NULL`).all(projectId) as { id: number; label: PersonLabel }[]) {
+    people.set(r.id, [...(people.get(r.id) ?? []), r.label])
+  }
+  return new Map(listReviewPhotos(db, projectId).map((p) => [p.imageId, { favourite: p.favourite, review: p.selection.review, people: people.get(p.imageId) ?? [], groupId: p.groupId }]))
 }
 
 class Stop extends Error { constructor(public reason: 'pause' | 'cancel' | 'disconnected', msg: string = reason) { super(msg) } }
@@ -114,7 +169,7 @@ export class ExportManager extends EventEmitter {
   }
 
   /** Starts a new export of the current selection, or resumes `resumeId`. Resolves when the export has started. */
-  async start(projectId: number, resumeId?: number): Promise<ExportRecord> {
+  async start(projectId: number, resumeId?: number, opts: ExportOptions = { xmpSidecars: true, xmpEmbed: false }): Promise<ExportRecord> {
     if (this.cur) throw new Error('An export is already running.')
     const p = getProject(this.db, projectId)!
     let id: number
@@ -134,7 +189,7 @@ export class ExportManager extends EventEmitter {
         .all(JSON.stringify(keep)) as { id: number; sourceId: number; relPath: string; bytes: number }[]
       const items = rows.map((r) => ({ imageId: r.id, bytes: r.bytes, relDest: safeRel(multi ? `${path.basename(sources.get(r.sourceId) ?? 'source')}/${r.relPath}` : r.relPath) }))
       await mkdir(plan.folder, { recursive: true })
-      id = createExport(this.db, projectId, plan.folder, projectMode(this.db, projectId), items)
+      id = createExport(this.db, projectId, plan.folder, projectMode(this.db, projectId), items, opts)
     }
     const rec = getExport(this.db, id)!
     this.cur = { stop: null, progress: { exportId: id, projectId, state: 'running', total: rec.total, copied: rec.copied, skipped: rec.skipped, failed: 0, bytesDone: doneBytes(this.db, id), totalBytes: rec.totalBytes, currentFile: null, etaMs: null, message: null } }
@@ -154,6 +209,8 @@ export class ExportManager extends EventEmitter {
   private async run(rec: ExportRecord, projectName: string) {
     const t0 = Date.now(), b0 = this.cur!.progress.bytesDone
     const root = rec.folder
+    const meta = rec.xmpSidecars || rec.xmpEmbed ? photoMeta(this.db, rec.projectId) : new Map<number, PhotoMeta>()
+    const none: PhotoMeta = { favourite: false, review: false, people: [], groupId: null }
     try {
       for (;;) {
         const batch = pendingItems(this.db, rec.id)
@@ -170,8 +227,13 @@ export class ExportManager extends EventEmitter {
             continue
           }
           try {
-            const r = await copyVerified(it.absPath, root, it.relDest)
-            finishItem(this.db, rec.id, it.imageId, { status: r.status, finalRel: r.finalRel, sha256: r.sha256 })
+            const m = meta.get(it.imageId) ?? none
+            const embed = rec.xmpEmbed && isJpeg(it.filename)
+            const r = await copyVerified(it.absPath, root, it.relDest, embed ? (b) => embedXmpInJpeg(b, m) : undefined)
+            // The sidecar is written before progress is saved, so a resume (copy "skipped") still writes it.
+            const note = embed ? (r.embedded ? 'embedded' : r.note ?? 'none')
+              : rec.xmpSidecars && needsSidecar(it.filename) ? await writeSidecar(root, r.finalRel, sidecarXmp(m)) : 'none'
+            finishItem(this.db, rec.id, it.imageId, { status: r.status, finalRel: r.finalRel, sha256: r.sha256, meta: note })
             const done = this.cur!.progress.bytesDone + it.sizeBytes
             const rate = (done - b0) / Math.max(1, Date.now() - t0)
             this.update({ [r.status]: this.cur!.progress[r.status] + 1, bytesDone: done, etaMs: rate > 0 ? Math.round((rec.totalBytes - done) / rate) : null })
