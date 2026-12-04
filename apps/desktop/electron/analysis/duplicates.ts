@@ -63,6 +63,7 @@ export function pairEvidence(a: DupItem, b: DupItem): PairEvidence {
   const scene = x.embedding && y.embedding ? cosine(x.embedding, y.embedding) : null
   const farApart = x.captureMs != null && y.captureMs != null && Math.abs(x.captureMs - y.captureMs) > 30 * 60_000
   const blocked = faces.verdict === 'different' || (scene != null && scene < SCENE_MIN) || (farApart && scene != null && scene < SCENE_STRONG)
+    || (!!faces.crowd && (scene == null || scene < SCENE_STRONG)) // crowd tolerance only for the same scene
   const relax = !blocked && faces.verdict === 'same' && scene != null && scene >= SCENE_STRONG ? FACE_SCENE_RELAX : 0
   const ev = { faces, scene, relax, blocked }
   m.set(y.id, ev)

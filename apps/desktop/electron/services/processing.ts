@@ -386,8 +386,6 @@ export class ProcessingManager extends EventEmitter {
       }
       this.log(project.id, 'success', `Found ${faces.toLocaleString('en-IN')} face(s) in ${processed.toLocaleString('en-IN')} photo(s)${failed ? ` (${failed} could not be analysed)` : ''}.`)
     }
-    const people = rebuildPersonClusters(this.db, project.id)
-    this.log(project.id, 'info', `${people.toLocaleString('en-IN')} recurring (anonymous) people identified in this project.`)
   }
 
   /** Groups exact duplicates, visually identical copies and repeated shots. User-edited groups are preserved. */
@@ -395,6 +393,8 @@ export class ProcessingManager extends EventEmitter {
     const sensitivity = getPreferences(this.db).similaritySensitivity
     if (this.current?.projectId === projectId) this.emitProgress({ stage: 'grouping', processed: 0, total: null, etaMs: null, ratePerSec: null })
     const t = Date.now()
+    const people = rebuildPersonClusters(this.db, projectId)
+    if (people) this.log(projectId, 'info', `${people.toLocaleString('en-IN')} recurring (anonymous) people identified in this project.`)
     const items = loadDupItems(this.db, projectId)
     const groups = findDuplicateGroups(items, sensitivity)
     replaceAutoGroups(this.db, projectId, groups)

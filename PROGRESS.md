@@ -79,7 +79,7 @@
 
 **Known limitations**
 - Face tests use synthetic embeddings calibrated to the measured SFace distributions; no real wedding photos have been tested yet (Phase 9 should re-measure).
-- False-positive "faces" on patterns can form person clusters; large crowd shots group conservatively.
+- Profiles and blurred faces no longer form catch-all clusters (only identifiable faces are clustered). Crowd bursts tolerate 15% of faces drifting out of frame when the scene matches. A frontal-looking pattern in a burst can still form a cluster.
 - Person clustering is leader clustering (fast, order-dependent); labels survive re-clustering by majority vote.
 - Grouping still runs on the main thread.
 

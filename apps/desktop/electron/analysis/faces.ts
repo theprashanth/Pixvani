@@ -11,6 +11,28 @@ export interface FaceVec {
   sizePx: number         // short side in the 1600 px analysis image
   score: number          // detector confidence
   yaw: number            // -1..1 rough head turn
+  roll?: number          // degrees, eye-line tilt
+  eyeRatio?: number      // inter-eye distance / box width (≈0.4 frontal, <0.25 profile)
+}
+
+/** Crowd shots: from this many significant faces, matching tolerates a share of unmatched faces. */
+export const CROWD_FACES = 8
+/** Share of a crowd's significant faces that may be unmatched (out of frame, hidden) between two frames. */
+export const CROWD_TOLERANCE = 0.15
+
+/** Eye distance / face width from the 5 YuNet landmarks (normalised to the image, so pass the image aspect). */
+export function eyeRatio(landmarks: number[], w: number, aspect: number): number {
+  const dx = (landmarks[2] - landmarks[0]) * aspect, dy = landmarks[3] - landmarks[1]
+  return Math.hypot(dx, dy) / Math.max(w * aspect, 1e-6)
+}
+
+/**
+ * A face whose embedding is reliable enough to identify someone: frontal-ish, upright, clear and big enough.
+ * Profiles and tilted/blurred faces are real faces, but SFace embeddings of them are unreliable and tend to
+ * collapse into one catch-all "person" (measured on the public-domain sample, AI_MODELS.md).
+ */
+export function identifiable(f: { sizePx: number; score: number; yaw?: number; roll?: number; eyeRatio?: number }): boolean {
+  return f.sizePx >= 28 && f.score >= 0.75 && Math.abs(f.yaw ?? 0) <= 0.6 && Math.abs(f.roll ?? 0) <= 35 && (f.eyeRatio ?? 1) >= 0.25
 }
 
 /** Two faces are the same person at or above this cosine similarity. */
@@ -40,7 +62,7 @@ export function significant(faces: FaceVec[]): FaceVec[] {
 /** A face that might be missing from another frame because of occlusion or a turn, not because the person left. */
 function weakFace(f: FaceVec): boolean {
   const edge = f.x < 0.02 || f.y < 0.02 || f.x + f.w > 0.98 || f.y + f.h > 0.98
-  return f.score < 0.75 || Math.abs(f.yaw) > 0.6 || edge
+  return !identifiable(f) || edge
 }
 
 /** Maximum-weight assignment (Hungarian, O(n³)) on similarity; returns pairs [i, j, sim] with sim ≥ minSim. */
@@ -85,6 +107,8 @@ export interface FaceEvidence {
   matched: number
   meanSim: number | null
   unmatched: number
+  /** True when a crowd-sized share of unmatched faces was tolerated; the caller must then demand a strong scene match. */
+  crowd?: boolean
 }
 
 /**
@@ -123,6 +147,17 @@ export function compareFaces(A: FaceVec[] | null | undefined, B: FaceVec[] | nul
   const matched = pairs.length + posMatches
   const people = Math.max(sa.length, sb.length)
   if (unmatchedSig.length === 0 && pairs.length > 0) return { verdict: 'same', matched, meanSim, unmatched: 0 }
+  if (people >= CROWD_FACES) {
+    // Crowds: people at the edges drift in and out of frame between burst shots. Tolerate a small share of
+    // unmatched clear faces, as long as most significant faces are matched by identity.
+    // Counted per frame: in each photo, at most 15% of clear faces may be missing from the other one.
+    const strongA = sa.filter((f) => !matchedA.has(A.indexOf(f)) && !weakFace(f)).length
+    const strongB = sb.filter((f) => !matchedB.has(B.indexOf(f)) && !weakFace(f)).length
+    const strong = Math.max(strongA, strongB)
+    const sigMatched = sa.filter((f) => matchedA.has(A.indexOf(f))).length
+    if (strong <= Math.floor(CROWD_TOLERANCE * people) && pairs.length >= 0.6 * Math.min(sa.length, sb.length) && sigMatched >= 0.7 * sa.length)
+      return { verdict: 'same', matched, meanSim, unmatched: unmatchedSig.length, crowd: true }
+  }
   if (unmatchedSig.length === 1 && people >= 2 && pairs.length >= 1 && weakFace(unmatchedSig[0])) return { verdict: 'same', matched, meanSim, unmatched: 1 }
   if (pairs.length === 0 && posMatches === 0 && (sa.length === 0 || sb.length === 0) && people === 1) return { ...none, unmatched: 1 } // one person turned fully away: no evidence either way
   return { verdict: 'different', matched, meanSim, unmatched: unmatchedSig.length }
@@ -132,17 +167,22 @@ export function compareFaces(A: FaceVec[] | null | undefined, B: FaceVec[] | nul
  * Anonymous person clusters (leader clustering on normalised centroids, O(faces × people)).
  * Only significant-size faces are clustered; the rest stay unassigned. Returns cluster index per face or -1.
  */
-export function clusterPeople(faces: { emb: Float32Array; sizePx: number }[]): number[] {
+export function clusterPeople(faces: { emb: Float32Array; sizePx: number; imageId?: number; score?: number; yaw?: number; roll?: number; eyeRatio?: number }[]): number[] {
   const cents: Float32Array[] = []
   const sums: Float32Array[] = []
+  const photos: Set<number>[] = []
   const out = new Array<number>(faces.length).fill(-1)
   const order = faces.map((_, i) => i).sort((a, b) => faces[b].sizePx - faces[a].sizePx || a - b) // big, clear faces seed clusters
   for (const i of order) {
     const f = faces[i]
-    if (f.sizePx < MIN_SIGNIFICANT_PX) continue
+    if (f.sizePx < MIN_SIGNIFICANT_PX || !identifiable({ score: 1, ...f })) continue
     let best = -1, bestSim = PERSON_CLUSTER
-    for (let k = 0; k < cents.length; k++) { const s = cosine(f.emb, cents[k]); if (s >= bestSim) { bestSim = s; best = k } }
-    if (best < 0) { best = cents.length; cents.push(new Float32Array(f.emb)); sums.push(new Float32Array(f.emb)) }
+    for (let k = 0; k < cents.length; k++) {
+      if (f.imageId != null && photos[k].has(f.imageId)) continue // one person appears at most once per photo
+      const s = cosine(f.emb, cents[k])
+      if (s >= bestSim) { bestSim = s; best = k }
+    }
+    if (best < 0) { best = cents.length; cents.push(new Float32Array(f.emb)); sums.push(new Float32Array(f.emb)); photos.push(new Set()) }
     else {
       const sm = sums[best]
       for (let d = 0; d < sm.length; d++) sm[d] += f.emb[d]
@@ -151,6 +191,7 @@ export function clusterPeople(faces: { emb: Float32Array; sizePx: number }[]): n
       n = Math.sqrt(n) || 1
       for (let d = 0; d < sm.length; d++) cents[best][d] = sm[d] / n
     }
+    if (f.imageId != null) photos[best].add(f.imageId)
     out[i] = best
   }
   return out

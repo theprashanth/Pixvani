@@ -1,5 +1,5 @@
 import type { FaceBox, PersonLabel } from '../../shared/types'
-import { clusterPeople } from '../../apps/desktop/electron/analysis/faces'
+import { clusterPeople, eyeRatio } from '../../apps/desktop/electron/analysis/faces'
 import { transaction, type Db } from '../connection'
 
 export interface EngineFace { bbox: number[]; landmarks: number[]; score: number; size_px: number; roll: number; yaw: number; embedding: string }
@@ -38,9 +38,13 @@ export function saveFaceResults(db: Db, projectId: number, results: FaceResult[]
  * label of the old labelled cluster most of its faces belonged to.
  */
 export function rebuildPersonClusters(db: Db, projectId: number): number {
-  const faces = db.prepare('SELECT f.id, f.embedding, f.size_px, f.cluster_id, c.label FROM faces f LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.project_id = ? ORDER BY f.id')
-    .all(projectId) as { id: number; embedding: Uint8Array; size_px: number; cluster_id: number | null; label: string | null }[]
-  const assignment = clusterPeople(faces.map((f) => ({ emb: f32(f.embedding), sizePx: f.size_px })))
+  const faces = db.prepare(`SELECT f.id, f.image_id, f.embedding, f.size_px, f.confidence, f.yaw, f.roll, f.w, f.landmarks_json, i.width, i.height, f.cluster_id, c.label
+      FROM faces f JOIN images i ON i.id = f.image_id LEFT JOIN person_clusters c ON c.id = f.cluster_id WHERE f.project_id = ? ORDER BY f.id`)
+    .all(projectId) as { id: number; image_id: number; embedding: Uint8Array; size_px: number; confidence: number; yaw: number | null; roll: number | null; w: number; landmarks_json: string; width: number | null; height: number | null; cluster_id: number | null; label: string | null }[]
+  const assignment = clusterPeople(faces.map((f) => ({
+    emb: f32(f.embedding), sizePx: f.size_px, imageId: f.image_id, score: f.confidence, yaw: f.yaw ?? 0, roll: f.roll ?? 0,
+    eyeRatio: eyeRatio(JSON.parse(f.landmarks_json), f.w, f.width && f.height ? f.width / f.height : 1)
+  })))
   return transaction(db, () => {
     db.prepare('UPDATE faces SET cluster_id = NULL WHERE project_id = ?').run(projectId)
     db.prepare('DELETE FROM person_clusters WHERE project_id = ?').run(projectId)

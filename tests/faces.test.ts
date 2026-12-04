@@ -65,6 +65,35 @@ describe('face-set matching', () => {
     expect(compareFaces(P.map((p, i) => face(p, i)), [...P.map((p, i) => face(p, i)), bg]).verdict).toBe('same')
   })
 
+  it('profiles and tilted faces are not clustered; one person appears once per photo', () => {
+    const P = person()
+    const c = clusterPeople([
+      { emb: shot(P, r), sizePx: 80, imageId: 1 }, { emb: shot(P, r), sizePx: 80, imageId: 2 },
+      { emb: shot(P, r), sizePx: 80, imageId: 3, eyeRatio: 0.1 }, // profile
+      { emb: shot(P, r), sizePx: 80, imageId: 4, roll: 60 }, // strongly tilted
+      { emb: shot(P, r), sizePx: 79, imageId: 1 } // same person twice in photo 1: cannot both be them
+    ])
+    expect(c[0]).toBe(c[1])
+    expect(c[2]).toBe(-1)
+    expect(c[3]).toBe(-1)
+    expect(c[4]).not.toBe(c[0])
+  })
+
+  it('crowds tolerate a few people drifting out of frame, but not a different crowd', () => {
+    const crowd = Array.from({ length: 20 }, () => person())
+    const a = crowd.map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 }))
+    const b = crowd.slice(0, 18).map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 }))
+    const withNew = [...b, face(person(), 3, { y: 0.85 }), face(person(), 4, { y: 0.85 })]
+    const ev = compareFaces(a, withNew)
+    expect(ev.verdict).toBe('same')
+    expect(ev.crowd).toBe(true)
+    const other = Array.from({ length: 20 }, (_, i) => face(person(), i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 }))
+    expect(compareFaces(a, other).verdict).toBe('different')
+    // Small groups stay strict (TC4 still holds below the crowd size)
+    const small = crowd.slice(0, 5)
+    expect(compareFaces(small.map((p, i) => face(p, i)), [...small.map((p, i) => face(p, i)), face(person(), 5)]).verdict).toBe('different')
+  })
+
   it('clusters people anonymously without merging different people', () => {
     const P = [person(), person(), person(), person()]
     const fs = P.flatMap((p) => Array.from({ length: 6 }, () => ({ emb: shot(p, r), sizePx: 80 })))
@@ -128,6 +157,16 @@ describe('Phase 4 grouping', () => {
     const g = findDuplicateGroups(sets.flat()).filter((x) => x.kind === 'similar')
     expect(g).toHaveLength(4)
     expect(g.every((x) => x.members.length === 3)).toBe(true)
+  })
+
+  it('a crowd burst groups only when the scene also matches strongly', () => {
+    const crowd = Array.from({ length: 20 }, () => person()), h = randHash(1100), sc = scene()
+    const frame = (n: number, emb: Float32Array, t: number, bits: number[]) => photo(flip(h, bits), t, crowd.slice(0, n).map((p, i) => face(p, i % 6, { y: 0.1 + Math.floor(i / 6) * 0.2 })), emb)
+    const burst = [frame(20, sceneShot(sc), t0, [1]), frame(18, sceneShot(sc), t0 + 1500, [2, 3]), frame(19, sceneShot(sc), t0 + 3000, [4])]
+    expect(findDuplicateGroups(burst).filter((x) => x.kind === 'similar').map((g) => g.members.length)).toEqual([3])
+    const weakScene = norm(sc.map((x, i) => x + 1.0 * randUnit(rnd(77), 384)[i])) // ≈0.7 cosine: same place, different moment
+    const mixed = [frame(20, sceneShot(sc), t0, [1]), frame(18, weakScene, t0 + 1500, [2, 3])]
+    expect(findDuplicateGroups(mixed).filter((x) => x.kind === 'similar')).toHaveLength(0)
   })
 
   it('photos without faces still group by hashes and scene (landscapes, details)', () => {

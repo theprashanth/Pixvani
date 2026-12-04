@@ -2,7 +2,7 @@ import type { DuplicateGroup, GroupKind } from '../../shared/types'
 import type { DupGroup, DupItem } from '../../apps/desktop/electron/analysis/duplicates'
 import { transaction, type Db } from '../connection'
 import { f32 } from './faces'
-import type { FaceVec } from '../../apps/desktop/electron/analysis/faces'
+import { eyeRatio, type FaceVec } from '../../apps/desktop/electron/analysis/faces'
 
 /** Images that are ready for grouping: thumbnails + fingerprints done, not missing. RAW files with a JPEG companion travel with that JPEG. */
 export function loadDupItems(db: Db, projectId: number): DupItem[] {
@@ -14,9 +14,9 @@ export function loadDupItems(db: Db, projectId: number): DupItem[] {
       AND i.id NOT IN (SELECT m.image_id FROM similarity_group_members m JOIN similarity_groups g ON g.id = m.group_id WHERE g.project_id = ? AND g.manual = 1)`)
     .all(projectId, projectId) as { id: number; sha256: string | null; phash: string; dhash: string; pixel_sig: Uint8Array | null; capture_time: string | null; rel_path: string; width: number | null; height: number | null; size_bytes: number; face_status: string; image_embedding: Uint8Array | null }[]
   // Phase 4 face data (only for analysed photos; others fall back to hash-only grouping)
-  const faceRows = db.prepare('SELECT image_id, x, y, w, h, size_px, confidence, yaw, embedding FROM faces WHERE project_id = ?').all(projectId) as { image_id: number; x: number; y: number; w: number; h: number; size_px: number; confidence: number; yaw: number | null; embedding: Uint8Array }[]
+  const faceRows = db.prepare('SELECT f.image_id, f.x, f.y, f.w, f.h, f.size_px, f.confidence, f.yaw, f.roll, f.landmarks_json, f.embedding, i.width, i.height FROM faces f JOIN images i ON i.id = f.image_id WHERE f.project_id = ?').all(projectId) as { image_id: number; x: number; y: number; w: number; h: number; size_px: number; confidence: number; yaw: number | null; roll: number | null; landmarks_json: string; embedding: Uint8Array; width: number | null; height: number | null }[]
   const facesBy = new Map<number, FaceVec[]>()
-  for (const f of faceRows) (facesBy.get(f.image_id) ?? facesBy.set(f.image_id, []).get(f.image_id)!).push({ emb: f32(f.embedding), x: f.x, y: f.y, w: f.w, h: f.h, sizePx: f.size_px, score: f.confidence, yaw: f.yaw ?? 0 })
+  for (const f of faceRows) (facesBy.get(f.image_id) ?? facesBy.set(f.image_id, []).get(f.image_id)!).push({ emb: f32(f.embedding), x: f.x, y: f.y, w: f.w, h: f.h, sizePx: f.size_px, score: f.confidence, yaw: f.yaw ?? 0, roll: f.roll ?? 0, eyeRatio: eyeRatio(JSON.parse(f.landmarks_json), f.w, f.width && f.height ? f.width / f.height : 1) })
   return rows.map((r) => ({
     id: r.id, sha256: r.sha256, phash: BigInt('0x' + r.phash), dhash: BigInt('0x' + r.dhash), sig: r.pixel_sig ? new Uint8Array(r.pixel_sig) : null,
     captureMs: r.capture_time ? Date.parse(r.capture_time + 'Z') : null, orderKey: r.rel_path, pixels: (r.width ?? 0) * (r.height ?? 0), sizeBytes: r.size_bytes,

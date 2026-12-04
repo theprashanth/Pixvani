@@ -21,7 +21,7 @@ function setup(n: number): { db: Db; pid: number; ids: number[] } {
   return { db, pid: p.id, ids }
 }
 
-const face = (person: number, slot: number, noise: number) => ({ bbox: [0.1 + slot * 0.2, 0.3, 0.08, 0.1], landmarks: new Array(10).fill(0.5), score: 0.9, size_px: 80, roll: 0, yaw: 0, embedding: vec(128, person, noise) })
+const face = (person: number, slot: number, noise: number) => ({ bbox: [0.1 + slot * 0.2, 0.3, 0.08, 0.1], landmarks: [0.12 + slot * 0.2, 0.33, 0.16 + slot * 0.2, 0.33, 0.14 + slot * 0.2, 0.35, 0.125 + slot * 0.2, 0.38, 0.155 + slot * 0.2, 0.38], score: 0.9, size_px: 80, roll: 0, yaw: 0, embedding: vec(128, person, noise) })
 
 describe('faces repository (migration 004)', () => {
   it('stores faces and embeddings, clusters people anonymously, keeps labels, and clears everything', () => {
