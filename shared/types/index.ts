@@ -226,6 +226,19 @@ export interface DuplicateGroup {
 export interface SelectionDecision { decision: 'keep' | 'reject' | 'undecided'; reason: string; review: boolean; auto: boolean; groupId: number | null }
 export interface SelectionSummary { total: number; keep: number; reject: number; undecided: number; review: number; overrides: number; mode: SelectionMode }
 
+/** Phase 8 exports. */
+export type ExportStatus = 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
+export interface ExportRecord {
+  id: number; projectId: number; folder: string; mode: SelectionMode; status: ExportStatus; total: number; totalBytes: number
+  copied: number; skipped: number; failed: number; reportCsv: string | null; reportHtml: string | null; error: string | null; startedAt: string; finishedAt: string | null
+}
+export interface ExportProgress {
+  exportId: number; projectId: number; state: ExportStatus | 'pausing' | 'cancelling' | 'disconnected'
+  total: number; copied: number; skipped: number; failed: number; bytesDone: number; totalBytes: number
+  currentFile: string | null; etaMs: number | null; message: string | null
+}
+export interface ExportPlan { projectId: number; count: number; bytes: number; folder: string; freeBytes: number | null; problems: string[]; warnings: string[]; undecided: number; resumable: ExportRecord | null }
+
 /** Phase 7 review grid: one row per photo, in capture order. */
 export interface ReviewPhoto {
   imageId: number; filename: string; captureTime: string | null; width: number | null; height: number | null; hasThumb: boolean

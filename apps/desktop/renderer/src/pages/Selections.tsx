@@ -163,6 +163,7 @@ export function Selections() {
               {sel.overrides > 0 && <div className="flex items-center gap-2">{formatCount(sel.overrides)} chosen by you
                 <button className="text-[11px] underline text-muted hover:text-fg" disabled={locked || busy} onClick={() => void apply('Your choices were cleared', async () => { await call(px.selection.reset(projectId)); return true as const })}>Clear</button></div>}
             </div>}
+            {sel && sel.keep > 0 && <Button size="sm" className="w-full mt-3" disabled={locked} onClick={() => navigate('reports', { projectId })}>Export {formatCount(sel.keep)} photos…</Button>}
           </Card>
           <Card className="p-2">
             {counts.map((c) => (

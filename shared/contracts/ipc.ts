@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, SelectionMode, SelectionSummary
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -105,6 +105,18 @@ export interface PixvaniApi {
     photos(projectId: number): Promise<Result<ReviewPhoto[]>>
     setFavourite(imageId: number, on: boolean): Promise<Result<true>>
   }
+  exports: {
+    /** What an export would copy now, where, and any problems (space, permissions). */
+    plan(projectId: number): Promise<Result<ExportPlan>>
+    /** Starts a new export, or resumes the given unfinished one. */
+    start(projectId: number, resumeId?: number): Promise<Result<ExportRecord>>
+    pause(): Promise<Result<true>>
+    cancel(): Promise<Result<true>>
+    active(): Promise<Result<ExportProgress | null>>
+    list(projectId?: number): Promise<Result<ExportRecord[]>>
+    open(exportId: number, what: 'folder' | 'html' | 'csv'): Promise<Result<true>>
+    onProgress(cb: (p: ExportProgress) => void): () => void
+  }
   references: {
     list(projectId: number): Promise<Result<ReferenceFace[]>>
     /** Native picker; the chosen paths are the only ones `add` accepts. */
@@ -178,6 +190,14 @@ export const IPC = {
   selReset: 'selection:reset',
   selPhotos: 'selection:photos',
   selFavourite: 'selection:favourite',
+  exportPlan: 'export:plan',
+  exportStart: 'export:start',
+  exportPause: 'export:pause',
+  exportCancel: 'export:cancel',
+  exportActive: 'export:active',
+  exportList: 'export:list',
+  exportOpen: 'export:open',
+  exportProgressEvent: 'export:progressEvent',
   refsList: 'refs:list',
   refsPick: 'refs:pick',
   refsAdd: 'refs:add',

@@ -54,3 +54,10 @@
 - Selections → All photos: a virtualised grid of every photo (only visible rows are drawn) with kept / left-out / to-check / favourite marks and filters.
 - Keyboard culling: ← → ↑ ↓, P keep, X leave out, A automatic, F favourite, Space full-size preview (original JPEG/PNG/WebP via `pixvani-media://orig/<id>`, read-only; RAW/HEIC from the thumbnail), C compare (1 / 2 / 3 keep left / right / both), Esc, ⌘Z undo, ⇧⌘Z redo (200 steps).
 - Migration 010 `favourites`. Help shortcuts updated.
+
+### Phase 8: export & reports
+- Exports & Reports page (replaces the Reports placeholder). Kept originals are copied into "<project> – Pixvani selection" inside the destination, keeping source subfolders (prefixed by the source folder's name when there are several sources).
+- Each copy is hashed while written, read back and hashed again, then renamed into place, with its modification time kept. Nothing is overwritten: identical files are skipped and clashes get "(2)".
+- Resumable: per-photo progress (migration 011). Pause, cancel, recovery after a crash, and disconnect detection for both source and destination. Failed photos are retried on resume. One export runs at a time.
+- Reports `Pixvani report.html` and `Pixvani report.csv` list every photo with its decision, reason, group, score, export result and SHA-256. Spreadsheet formulas in the CSV are neutralised.
+- Fix (Phase 6): a RAW file now follows its JPEG twin's decision. RAWs with a JPEG twin are never grouped, so every one had been kept as "unique" (48 of 118 pairs in 10060220 were kept against a left-out JPEG). The user's own choice for the RAW still wins.

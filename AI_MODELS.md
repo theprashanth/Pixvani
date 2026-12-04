@@ -170,3 +170,7 @@ Most misses are downcast gazes that the blink score rates as open. Next: add `ey
 - 10060220 (434 photos): Strict keeps 294 and leaves out 140, with 32 flagged for a check. Balanced keeps 311. In labelled pairs where exactly one shot is kept, it is the user's choice 10/16 (Strict) and 11/17 (Balanced). Keep-both pairs are both kept 2/14 in either mode. 10160220 (1,555): Strict keeps 677, Balanced 770. Whole-project computation takes 13–200 ms.
 - Conservative equals Balanced on these folders, because every medium-confidence group is already flagged for review (and so kept whole).
 - Close calls (user decision): a left-out shot within 3 points of the best (`CLOSE_GAP`), ties included, is still left out but flagged for review, and so is the kept shot. Photos to check under Strict: 32 → 60 (10060220) and 188 → 469 (10160220, where many crowd groups score within a few points).
+
+## Phase 8: export check on real photos (2026-12-04)
+- 10060220, Strict: 246 photos (6.61 GB) exported to a scratch destination. A pause after 4 s (98 photos) and the resume (4.3 s) completed with 0 failures and no part files left. 5 random copies match their originals in SHA-256 and modification time.
+- The first run exposed the RAW+JPEG gap above: 294 photos were exported before the fix, 246 after, with 0 pairs differing in decision.

@@ -17,6 +17,8 @@ import { validateDestination } from '../services/destination'
 import { listVolumes, volumeFor } from '../services/storage'
 import type { EngineManager } from '../services/engine'
 import type { ProcessingManager } from '../services/processing'
+import type { ExportManager } from '../services/export'
+import { getExport, listExports } from '../../../../database/repositories/exports'
 import { clearThumbnails, listImages, scanSummary } from '../../../../database/repositories/images'
 import { listJobEvents } from '../../../../database/repositories/jobs'
 import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGroups, removeFromGroup, resetGroup, setRepresentative, splitGroup, uniqueCount } from '../../../../database/repositories/groups'
@@ -40,6 +42,7 @@ export interface HandlerContext {
   isTrustedSender: (e: IpcMainInvokeEvent) => boolean
   dbPath: string
   models: ModelManager
+  exporter: ExportManager
 }
 
 export function broadcast(channel: string, payload: unknown) {
@@ -145,6 +148,7 @@ export function registerHandlers(ctx: HandlerContext) {
     const p = getProject(db, v.id.parse(id))
     if (!p) throw new Error('Project not found')
     if (ctx.processing.active()?.projectId === p.id) throw new Error('Pause or cancel processing before removing this project.')
+    if (ctx.exporter.active()?.projectId === p.id) throw new Error('Pause or cancel the export before removing this project.')
     removeProject(db, p.id)
     await rm(path.join(ctx.thumbsDir, String(p.id)), { recursive: true, force: true })
     await rm(path.join(ctx.refsDir, String(p.id)), { recursive: true, force: true })
@@ -272,6 +276,30 @@ export function registerHandlers(ctx: HandlerContext) {
     await rm(pid == null ? ctx.refsDir : path.join(ctx.refsDir, String(pid)), { recursive: true, force: true })
     notify('info', 'Facial data cleared', `${deleted.toLocaleString('en-IN')} face record(s) and all face/image embeddings were deleted. Groups are kept; run AI processing again to rebuild face-aware grouping.`)
     return { deleted }
+  })
+
+  // Phase 8 export: copies kept originals into the project's destination (already authorised when the project was created).
+  const ex = ctx.exporter
+  handle(IPC.exportPlan, (id: unknown) => ex.plan(v.id.parse(id)))
+  handle(IPC.exportStart, async (id: unknown, resumeId: unknown) => {
+    const pid = v.id.parse(id)
+    if (proc.active()?.projectId === pid) throw new Error('Wait for processing of this project to finish first.')
+    const p = getProject(db, pid)
+    if (!p) throw new Error('Project not found')
+    await roots.assert(p.destinationPath)
+    return ex.start(pid, resumeId == null ? undefined : v.id.parse(resumeId))
+  })
+  handle(IPC.exportPause, () => { ex.pause(); return true as const })
+  handle(IPC.exportCancel, () => { ex.cancel(); return true as const })
+  handle(IPC.exportActive, () => ex.active())
+  handle(IPC.exportList, (id: unknown) => listExports(db, id == null ? undefined : v.id.parse(id)))
+  handle(IPC.exportOpen, async (id: unknown, what: unknown) => {
+    const r = getExport(db, v.id.parse(id))
+    if (!r) throw new Error('Export not found')
+    const w = z.enum(['folder', 'html', 'csv']).parse(what)
+    const target = w === 'folder' ? r.folder : w === 'html' ? r.reportHtml : r.reportCsv
+    if (!target) throw new Error('The report is written when the export finishes.')
+    return openPath(target)
   })
 
   // Phase 6 selection: decisions are computed from groups and scores; only the user's own choices are stored.

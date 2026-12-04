@@ -106,4 +106,22 @@ describe('selection repository (migration 009)', () => {
     setFavourite(db, ids[3], false)
     expect(listReviewPhotos(db, p.id)[3].favourite).toBe(false)
   })
+
+  it('a RAW file follows its JPEG twin, unless the user chose for the RAW', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    const files = ['IMG_1.JPG', 'IMG_2.JPG', 'IMG_2.ARW', 'IMG_9.ARW']
+    upsertDiscovered(db, p.id, 1, files.map((f, i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/${f}`, relPath: f, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const id = (f: string) => (db.prepare('SELECT id FROM images WHERE filename = ?').get(f) as { id: number }).id
+    // IMG_1 and IMG_2 are one group with IMG_1 kept: IMG_2 is left out, so its RAW is too. IMG_9.ARW has no twin: unique.
+    replaceAutoGroups(db, p.id, [{ kind: 'similar', representativeId: id('IMG_1.JPG'), members: [id('IMG_1.JPG'), id('IMG_2.JPG')].map((i) => ({ id: i, phashDistance: 0, exactOf: null })), confidence: 0.9, label: 'high', needsReview: false, metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: 2 } }])
+    const sel = computeSelection(db, p.id)
+    expect(sel.get(id('IMG_2.JPG'))!.decision).toBe('reject')
+    expect(sel.get(id('IMG_2.ARW'))).toMatchObject({ decision: 'reject', reason: 'RAW file of IMG_2.JPG, which is left out: the two go together.' })
+    expect(sel.get(id('IMG_9.ARW'))!.decision).toBe('keep')
+    setOverride(db, id('IMG_2.JPG'), 'keep')
+    expect(computeSelection(db, p.id).get(id('IMG_2.ARW'))!.decision).toBe('keep')
+    setOverride(db, id('IMG_2.ARW'), 'reject') // the user's choice for the RAW wins
+    expect(listReviewPhotos(db, p.id).find((r) => r.filename === 'IMG_2.ARW')!.selection).toMatchObject({ decision: 'reject', auto: false })
+  })
 })

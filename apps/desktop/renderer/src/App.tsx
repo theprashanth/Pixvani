@@ -1,4 +1,4 @@
-import { BarChart3, Users } from 'lucide-react'
+import { Users } from 'lucide-react'
 import { useEffect } from 'react'
 import { useApp } from './stores/app'
 import { useResolvedTheme } from './hooks/useTheme'
@@ -11,6 +11,7 @@ import { Settings } from './pages/Settings'
 import { Help } from './pages/Help'
 import { Placeholder } from './pages/Placeholder'
 import { Processing } from './pages/Processing'
+import { Exports } from './pages/Exports'
 import { Selections } from './pages/Selections'
 
 export function App() {
@@ -27,7 +28,7 @@ export function App() {
     case 'help': content = <Help />; break
     case 'processing': content = <Processing key={pageParams.projectId ?? 'p'} />; break
     case 'selections': content = <Selections key={pageParams.projectId ?? 's'} />; break
-    case 'reports': content = <Placeholder title="Reports" subtitle="Project summaries, CSV and HTML reports" icon={<BarChart3 />} heading="No reports yet" body="Reports are generated from real analysis and export results." phase="Arrives in Phase 8" />; break
+    case 'reports': content = <Exports key={pageParams.projectId ?? 'e'} />; break
     case 'galleries': content = <Placeholder title="Client Galleries" subtitle="Private galleries for couples and families" icon={<Users />} heading="Coming Soon" body="Client Galleries is a future module. The core local photo-selection workflow comes first; no cloud account is required for Pixvani today." phase="Future module" />; break
   }
 

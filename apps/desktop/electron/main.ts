@@ -10,6 +10,9 @@ import { EngineManager } from './services/engine'
 import { AuthorizedRoots, isWithin } from './services/paths'
 import { listVolumes, watchVolumes } from './services/storage'
 import { ProcessingManager } from './services/processing'
+import { ExportManager } from './services/export'
+import { recoverInterruptedExports } from '../../../database/repositories/exports'
+import type { ExportProgress } from '@shared/types'
 import { recoverInterruptedJobs } from '../../../database/repositories/jobs'
 import { getProject } from '../../../database/repositories/projects'
 import { broadcast, registerHandlers } from './ipc/handlers'
@@ -112,13 +115,23 @@ app.whenReady().then(async () => {
     if (p) addNotification(db, 'warning', `Processing of “${p.name}” was interrupted`, 'Progress was saved. Open AI Processing to resume.')
   }
   const processing = new ProcessingManager(db, engine, thumbsDir)
+  const interruptedExports = recoverInterruptedExports(db)
+  if (interruptedExports) addNotification(db, 'warning', 'An export was interrupted', 'Progress was saved. Open Exports & Reports to resume.')
+  const exporter = new ExportManager(db)
+  exporter.on('progress', (p) => broadcast(IPC.exportProgressEvent, p))
   processing.on('progress', (p) => broadcast(IPC.procProgressEvent, p))
   processing.on('log', (e) => broadcast(IPC.procLogEvent, e))
 
   const roots = new AuthorizedRoots()
   const isTrustedSender = (e: IpcMainInvokeEvent) => !!e.senderFrame && isTrustedUrl(e.senderFrame.url)
-  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, refsDir, isTrustedSender, dbPath, models })
+  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, refsDir, isTrustedSender, dbPath, models, exporter })
 
+  exporter.on('finished', (p?: ExportProgress) => {
+    if (!p) return
+    const name = getProject(db!, p.projectId)?.name ?? 'project'
+    if (p.state === 'done') notify(p.failed ? 'warning' : 'success', `Export finished: ${name}`, `${p.copied.toLocaleString('en-IN')} photo(s) copied and verified${p.skipped ? `, ${p.skipped} already there` : ''}${p.failed ? `, ${p.failed} could not be copied` : ''}. Reports are in the export folder.`)
+    else if (p.state === 'disconnected' || p.state === 'failed') notify('error', `Export stopped: ${name}`, p.message ?? 'Progress was saved; resume from Exports & Reports.')
+  })
   processing.on('finished', (pid: number, outcome: string) => {
     const p = getProject(db!, pid)
     if (!p) return

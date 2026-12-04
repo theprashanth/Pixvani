@@ -85,6 +85,16 @@ const api: PixvaniApi = {
     photos: (id) => invoke(IPC.selPhotos, id),
     setFavourite: (img, on) => invoke(IPC.selFavourite, img, on)
   },
+  exports: {
+    plan: (id) => invoke(IPC.exportPlan, id),
+    start: (id, resumeId) => invoke(IPC.exportStart, id, resumeId),
+    pause: () => invoke(IPC.exportPause),
+    cancel: () => invoke(IPC.exportCancel),
+    active: () => invoke(IPC.exportActive),
+    list: (id) => invoke(IPC.exportList, id),
+    open: (id, what) => invoke(IPC.exportOpen, id, what),
+    onProgress: (cb) => listen(IPC.exportProgressEvent, cb)
+  },
   references: {
     list: (id) => invoke(IPC.refsList, id),
     pick: () => invoke(IPC.refsPick),

@@ -132,5 +132,20 @@
 
 **Next:** Phase 8 — export & reports.
 
+## Phase 8 — Export & reports (2026-12-04) ✅
+**Implemented**
+- `services/export.ts`: `ExportManager` (plan, start / resume, pause, cancel, progress events, crash recovery) and `copyVerified`, which hashes while writing, verifies by reading back, renames into place and never overwrites. Migration 011 `exports`, `export_items`; `exports.*` IPC.
+- `services/reports.ts`: HTML (self-contained, filterable, text only) and CSV (BOM, formula-safe) reports of every photo, written beside the copies.
+- `pages/Exports.tsx`: plan (count, size, folder, free space, problems), live progress with pause and cancel, resume of an unfinished export, history with Folder / Report / CSV.
+- Selection fix: a RAW follows its JPEG twin.
+
+**Validation:** real export of 246 photos (6.61 GB) with pause and resume; copies verified independently (SHA-256, mtime); reports checked.
+
+**Tests executed:** `npm test` 86/86 (`tests/export.test.ts`: verified copy, no overwrite, skip identical, suffix, path safety, a missing original then resume, reports, CSV formula guard; RAW twin test in `tests/selection.test.ts`). Typecheck and lint clean.
+
+**Known limitations:** XMP sidecars are not exported. One export runs at a time. A cancelled export keeps the copies made so far (nothing is ever deleted).
+
+**Next:** Phase 9 — optimisation & reliability.
+
 ## Moments layer (done)
 Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.

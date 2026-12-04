@@ -13,7 +13,7 @@ const NAV: { page: Page; label: string; icon: ReactNode; badge?: string }[] = [
   { page: 'processing', label: 'AI Processing', icon: <Sparkles /> },
   { page: 'selections', label: 'Selections', icon: <SquareCheckBig /> },
   { page: 'galleries', label: 'Client Galleries', icon: <Users />, badge: 'Soon' },
-  { page: 'reports', label: 'Reports', icon: <BarChart3 /> }
+  { page: 'reports', label: 'Exports & Reports', icon: <BarChart3 /> }
 ]
 const NAV2: { page: Page; label: string; icon: ReactNode }[] = [
   { page: 'settings', label: 'Settings', icon: <Settings /> },

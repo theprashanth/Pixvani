@@ -29,6 +29,26 @@ export function setProjectMode(db: Db, projectId: number, mode: SelectionMode) {
   db.prepare("UPDATE projects SET selection_mode = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(mode, projectId)
 }
 
+/** RAW files with a JPEG twin (same companion key): RAW id → JPEG id and name. Grouping leaves these RAWs out
+ *  (loadDupItems): they travel with their JPEG. */
+function companions(db: Db, projectId: number): Map<number, { id: number; filename: string }> {
+  const rows = db.prepare(`SELECT r.id raw, j.id jpg, j.filename FROM images r JOIN images j ON j.project_id = r.project_id AND j.companion_key = r.companion_key AND j.is_raw = 0 AND j.meta_status != 'missing'
+    WHERE r.project_id = ? AND r.is_raw = 1 AND r.companion_key IS NOT NULL ORDER BY j.id`).all(projectId) as { raw: number; jpg: number; filename: string }[]
+  const out = new Map<number, { id: number; filename: string }>()
+  for (const r of rows) if (!out.has(r.raw)) out.set(r.raw, { id: r.jpg, filename: r.filename })
+  return out
+}
+
+/** A RAW follows its JPEG twin's decision; the user's own choice for the RAW still wins. */
+function followCompanions(db: Db, projectId: number, out: Map<number, SelectionDecision>, ov: Map<number, Override>) {
+  for (const [raw, jpg] of companions(db, projectId)) {
+    const j = out.get(jpg.id)
+    if (!j) continue
+    const d: SelectionDecision = { ...j, auto: true, reason: `RAW file of ${jpg.filename}, which is ${j.decision === 'keep' ? 'kept' : j.decision === 'reject' ? 'left out' : 'undecided'}: the two go together.` }
+    out.set(raw, applyOverride(d, ov.get(raw)))
+  }
+}
+
 /** Every photo's decision for a project (all groups are scored; ~ms per group). */
 export function computeSelection(db: Db, projectId: number): Map<number, SelectionDecision> {
   return transaction(db, () => {
@@ -40,6 +60,7 @@ export function computeSelection(db: Db, projectId: number): Map<number, Selecti
     for (const { id } of db.prepare('SELECT id FROM images WHERE project_id = ?').all(projectId) as { id: number }[]) {
       if (!out.has(id)) out.set(id, applyOverride(uniqueDecision(), ov.get(id)))
     }
+    followCompanions(db, projectId, out, ov)
     return out
   })
 }
@@ -61,6 +82,9 @@ export function listReviewPhotos(db: Db, projectId: number): ReviewPhoto[] {
       const sel = selectGroup(g, mode, ov)
       for (const m of g.members) info.set(m.imageId, { groupId: g.id, kind: g.dismissed ? null : g.kind, size: g.dismissed ? 1 : g.members.length, score: m.quality?.score ?? null, d: sel.get(m.imageId)! })
     }
+    const all = new Map<number, SelectionDecision>([...info].map(([id, i]) => [id, i.d]))
+    for (const { id } of db.prepare('SELECT id FROM images WHERE project_id = ?').all(projectId) as { id: number }[]) if (!all.has(id)) all.set(id, applyOverride(uniqueDecision(), ov.get(id)))
+    followCompanions(db, projectId, all, ov)
     const fav = new Set((db.prepare('SELECT image_id id FROM favourites WHERE project_id = ?').all(projectId) as { id: number }[]).map((r) => r.id))
     const rows = db.prepare(`SELECT id, filename, capture_time captureTime, width, height, thumb_path IS NOT NULL hasThumb FROM images
       WHERE project_id = ? ORDER BY capture_time IS NULL, capture_time, rel_path`).all(projectId) as { id: number; filename: string; captureTime: string | null; width: number | null; height: number | null; hasThumb: number }[]
@@ -69,7 +93,7 @@ export function listReviewPhotos(db: Db, projectId: number): ReviewPhoto[] {
       return {
         imageId: r.id, filename: r.filename, captureTime: r.captureTime, width: r.width, height: r.height, hasThumb: !!r.hasThumb, previewable: PREVIEWABLE.test(r.filename),
         groupId: i?.kind ? i.groupId : null, groupKind: i?.kind ?? null, groupSize: i?.size ?? 1, score: i?.score ?? null,
-        selection: i?.d ?? applyOverride(uniqueDecision(), ov.get(r.id)), favourite: fav.has(r.id)
+        selection: all.get(r.id)!, favourite: fav.has(r.id)
       }
     })
   })
