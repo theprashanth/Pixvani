@@ -1,5 +1,25 @@
 # Progress
 
+## Phase 2 — Native storage integration (2026-12-04) ✅
+
+**Implemented**
+- Discovery: recursive walk of each source into the `images` table (batched transactions), skipping the destination, hidden/system files and symlink loops. Rescans detect changed files (size/mtime → re-processed) and removed files (marked *missing*, never deleted from history).
+- Metadata & thumbnails in the Python engine (thread pool): capture time, camera make/model, orientation, oriented dimensions; 512 px JPEG thumbnails with EXIF orientation applied, JPEG draft decoding (never full-res in RAM), RAW via embedded preview (rawpy), HEIC/HEIF (pillow-heif). Thumbnails go to `userData/thumbs/<project>/` via temp file + atomic rename; nothing is written to source drives.
+- RAW+JPEG companion linking (`companion_key`), counted per project.
+- Processing manager: one job at a time; pause / resume / cancel / retry failed; every batch committed as a checkpoint; persisted activity log; real progress (indeterminate during discovery, rolling-window speed, ETA only after 72+ photos).
+- Restart recovery: jobs left running are marked paused on launch, with a notification.
+- Drive disconnection: detected via volume watcher, inaccessible source, or a batch of all-missing files → safe pause, status *Source Disconnected*. Resume re-checks every source and spot-checks 20 previously scanned files so a different drive at the same path is refused.
+- UI: AI Processing workspace (live preview, stage stepper with future stages marked by phase, metrics, scanned-photo grid, errors view, activity log), live dashboard processing card, cover thumbnails, Start/Resume from projects and menus, wizard ends with "Create Project & Scan Photos", thumbnail cache size/clear in Settings, sidebar shows *AI Engine Processing*.
+
+**Tests executed:** `npm test` 18/18 (incl. 4 integration tests running the real Python engine: full scan with source-hash unchanged, pause + simulated crash + resume, disconnect mid-scan + refused resume + reconnect, rescan with removed file); `npm run test:engine` 9/9; typecheck clean. Real app: scanned 400 generated 6 MP JPEGs (~63 photos/s on M4), app killed mid-scan, relaunched → recovered as paused, resumed to 400/400.
+
+**Known limitations**
+- After a completed scan the project status returns to *Not Started* (meaning AI analysis not started); a distinct "Scanned" state may be added with Phase 3.
+- Speed was measured on synthetic JPEGs only; real 24–45 MP camera files and RAW will be slower — benchmark pending (Phase 9).
+- RAW dimensions come from the sensor size; EXIF from some RAW previews may be incomplete.
+- Thumbnail cache has no size limit yet.
+
+
 ## Phase 1 — Application foundation (2026-12-04) ✅
 
 **Implemented**

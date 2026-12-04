@@ -16,11 +16,17 @@ import { scanFolder } from '../services/folderScan'
 import { validateDestination } from '../services/destination'
 import { listVolumes, volumeFor } from '../services/storage'
 import type { EngineManager } from '../services/engine'
+import type { ProcessingManager } from '../services/processing'
+import { clearThumbnails, listImages, scanSummary } from '../../../../database/repositories/images'
+import { listJobEvents } from '../../../../database/repositories/jobs'
+import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
 
 export interface HandlerContext {
   db: Db
   engine: EngineManager
+  processing: ProcessingManager
+  thumbsDir: string
   roots: AuthorizedRoots
   mediaDir: string
   isTrustedSender: (e: IpcMainInvokeEvent) => boolean
@@ -126,10 +132,12 @@ export function registerHandlers(ctx: HandlerContext) {
   })
   handle(IPC.projectsRename, (id: unknown, name: unknown) => renameProject(db, v.id.parse(id), z.string().trim().min(1).max(120).parse(name)))
   handle(IPC.projectsArchive, (id: unknown, archived: unknown) => setProjectArchived(db, v.id.parse(id), z.boolean().parse(archived)))
-  handle(IPC.projectsRemove, (id: unknown) => {
+  handle(IPC.projectsRemove, async (id: unknown) => {
     const p = getProject(db, v.id.parse(id))
     if (!p) throw new Error('Project not found')
+    if (ctx.processing.active()?.projectId === p.id) throw new Error('Pause or cancel processing before removing this project.')
     removeProject(db, p.id)
+    await rm(path.join(ctx.thumbsDir, String(p.id)), { recursive: true, force: true })
     notify('info', `Project “${p.name}” removed from Pixvani`, 'Your original photographs were not touched.')
     return true as const
   })
@@ -173,6 +181,46 @@ export function registerHandlers(ctx: HandlerContext) {
 
   handle(IPC.engineStatus, () => engine.getStatus())
   handle(IPC.engineRestart, () => engine.restart())
+
+  const proc = ctx.processing
+  handle(IPC.procStart, async (id: unknown) => { await proc.start(v.id.parse(id)); return true as const })
+  handle(IPC.procPause, (id: unknown) => { proc.pause(v.id.parse(id)); return true as const })
+  handle(IPC.procCancel, (id: unknown) => { proc.cancel(v.id.parse(id)); return true as const })
+  handle(IPC.procRetry, async (id: unknown) => { await proc.start(v.id.parse(id), { retryFailed: true }); return true as const })
+  handle(IPC.procActive, () => proc.active())
+  handle(IPC.procSummary, (id: unknown) => scanSummary(db, v.id.parse(id)))
+  handle(IPC.procLog, (id: unknown) => listJobEvents(db, v.id.parse(id)))
+  handle(IPC.procImages, (id: unknown, opts: unknown) => {
+    const o = z.object({
+      offset: z.number().int().min(0), limit: z.number().int().min(1).max(500),
+      status: z.enum(['pending', 'done', 'failed', 'unsupported', 'missing']).optional()
+    }).parse(opts)
+    return listImages(db, v.id.parse(id), o)
+  })
+
+  const cacheInfo = async () => {
+    let bytes = 0
+    let count = 0
+    const walk = async (d: string) => {
+      let entries
+      try { entries = await readdir(d, { withFileTypes: true }) } catch { return }
+      for (const e of entries) {
+        const f = path.join(d, e.name)
+        if (e.isDirectory()) await walk(f)
+        else if (e.isFile()) { count++; try { bytes += (await fsStat(f)).size } catch { /* raced */ } }
+      }
+    }
+    await walk(ctx.thumbsDir)
+    return { thumbnailBytes: bytes, thumbnailCount: count, path: ctx.thumbsDir }
+  }
+  handle(IPC.cacheInfo, cacheInfo)
+  handle(IPC.cacheClearThumbs, async () => {
+    if (proc.active()) throw new Error('Wait for processing to finish or pause it first.')
+    await rm(ctx.thumbsDir, { recursive: true, force: true })
+    clearThumbnails(db)
+    notify('info', 'Thumbnail cache cleared', 'Thumbnails will be recreated the next time each project is scanned.')
+    return cacheInfo()
+  })
 
   handle(IPC.notificationsList, () => listNotifications(db))
   handle(IPC.notificationsMarkRead, () => { markAllNotificationsRead(db); return true as const })

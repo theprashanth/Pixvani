@@ -21,6 +21,13 @@ export interface ScanOptions {
  * Does not follow symbolic links (prevents loops and escapes); tracks visited dev:ino pairs as a second guard.
  */
 export async function scanFolder(root: string, opts: ScanOptions): Promise<FolderScanSummary> {
+  return walkPhotos(root, opts)
+}
+
+export interface WalkedFile { absPath: string; relPath: string; sizeBytes: number; mtimeMs: number }
+
+/** Walks `root`, calling `onFile` for each supported photo (awaited, so callers can batch/backpressure). */
+export async function walkPhotos(root: string, opts: ScanOptions, onFile?: (f: WalkedFile) => Promise<void> | void): Promise<FolderScanSummary> {
   const summary: FolderScanSummary = { path: root, photoCount: 0, totalBytes: 0, formats: {}, unsupportedCount: 0, skippedDirectories: 0, errors: [], truncated: false }
   const visited = new Set<string>()
   const exclude = opts.exclude ?? []
@@ -73,6 +80,7 @@ export async function scanFolder(root: string, opts: ScanOptions): Promise<Folde
         summary.photoCount++
         summary.totalBytes += st.size
         summary.formats[ext.slice(1)] = (summary.formats[ext.slice(1)] ?? 0) + 1
+        if (onFile) await onFile({ absPath: full, relPath: path.relative(root, full), sizeBytes: st.size, mtimeMs: st.mtimeMs })
       } catch (e) {
         pushError(`${full}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`)
       }

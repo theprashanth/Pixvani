@@ -2,12 +2,13 @@ import { Archive, ArchiveRestore, Download, Eye, FolderInput, FolderOpen, Folder
 import { useState } from 'react'
 import type { Project } from '@shared/types'
 import { useApp } from '../stores/app'
+import { canStart, isRunning, startLabel } from '../lib/progress'
 import { api, call } from '../services/api'
 import { Button, ConfirmDialog, Menu, Modal, inputCls, type MenuItem } from './ui'
 
 /** The project "…" menu. Actions whose pipeline stage is not built yet are visibly disabled with the reason. */
 export function ProjectActionsMenu({ project, onChanged }: { project: Project; onChanged?: () => void }) {
-  const { navigate, toast, refreshProjects } = useApp()
+  const { navigate, toast, refreshProjects, progress } = useApp()
   const [renaming, setRenaming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [name, setName] = useState(project.name)
@@ -20,7 +21,10 @@ export function ProjectActionsMenu({ project, onChanged }: { project: Project; o
 
   const items: MenuItem[] = [
     { label: 'Open Project', icon: <Eye />, onSelect: () => navigate('projects', { projectId: project.id }) },
-    { label: 'Resume Processing', icon: <Play />, onSelect: () => {}, disabled: true, hint: 'Phase 2' },
+    canStart(project.status)
+      ? { label: startLabel(project.status), icon: <Play />, disabled: isRunning(progress), hint: 'Another project is processing',
+          onSelect: () => void run(() => call(px.projects.get(project.id)).then(() => call(px.processing.start(project.id)))).then(() => navigate('processing', { projectId: project.id })) }
+      : { label: 'View Processing', icon: <Play />, onSelect: () => navigate('processing', { projectId: project.id }) },
     { label: 'Review Selections', icon: <FolderInput />, onSelect: () => navigate('selections', { projectId: project.id }), disabled: !reviewable, hint: 'Not analysed yet' },
     { label: 'Export Photos', icon: <Download />, onSelect: () => {}, disabled: true, hint: 'Phase 8' },
     { label: 'Rename Project', icon: <Pencil />, onSelect: () => { setName(project.name); setRenaming(true) } },

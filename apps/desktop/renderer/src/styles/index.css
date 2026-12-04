@@ -112,3 +112,4 @@ input, textarea, [data-selectable] { user-select: text; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+@keyframes px-indet { 0% { left: -35%; } 100% { left: 100%; } }

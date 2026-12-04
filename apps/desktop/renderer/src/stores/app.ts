@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AppNotification, AppPreferences, DashboardStats, EngineStatus, Project, StorageVolume } from '@shared/types'
+import type { AppNotification, AppPreferences, DashboardStats, EngineStatus, ProcessingProgress, Project, StorageVolume } from '@shared/types'
 import { api, call } from '../services/api'
 
 export type Page = 'dashboard' | 'new-project' | 'projects' | 'processing' | 'selections' | 'galleries' | 'reports' | 'settings' | 'help'
@@ -16,6 +16,8 @@ interface AppState {
   stats: DashboardStats | null
   notifications: AppNotification[]
   toasts: Toast[]
+  progress: ProcessingProgress | null
+  runAction: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>
   loaded: boolean
   loadError: string | null
   navigate: (page: Page, params?: AppState['pageParams']) => void
@@ -42,6 +44,7 @@ export const useApp = create<AppState>((set, get) => ({
   stats: null,
   notifications: [],
   toasts: [],
+  progress: null,
   loaded: false,
   loadError: null,
 
@@ -53,10 +56,22 @@ export const useApp = create<AppState>((set, get) => ({
     const px = api()
     px.engine.onStatus((engine) => set({ engine }))
     px.storage.onChanged((volumes) => set({ volumes }))
+    let lastRefresh = 0
+    let lastState = ''
+    px.processing.onProgress((progress) => {
+      set({ progress })
+      // Refresh project rows/stats at most every 2 s, and immediately when the job state changes.
+      const now = Date.now()
+      if (progress.state !== lastState || now - lastRefresh > 2000) {
+        lastState = progress.state
+        lastRefresh = now
+        void get().refreshProjects()
+      }
+    })
     px.notifications.onNew((n) => set((s) => ({ notifications: [n, ...s.notifications].slice(0, 50) })))
     try {
-      const [prefs, engine, notifications] = await Promise.all([call(px.preferences.get()), call(px.engine.status()), call(px.notifications.list())])
-      set({ prefs, engine, notifications })
+      const [prefs, engine, notifications, progress] = await Promise.all([call(px.preferences.get()), call(px.engine.status()), call(px.notifications.list()), call(px.processing.active())])
+      set({ prefs, engine, notifications, progress })
       await Promise.all([get().refreshProjects(), get().refreshVolumes()])
       set({ loaded: true })
     } catch (e) {
@@ -88,6 +103,9 @@ export const useApp = create<AppState>((set, get) => ({
     const id = toastSeq++
     set((s) => ({ toasts: [...s.toasts, { id, level, message }] }))
     setTimeout(() => get().dismissToast(id), level === 'error' ? 7000 : 4000)
+  },
+  runAction: async (fn, ok) => {
+    try { await fn(); if (ok) get().toast('success', ok); await get().refreshProjects(); return true } catch (e) { get().toast('error', (e as Error).message); return false }
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 

@@ -1,4 +1,4 @@
-import { FolderOpen, FolderPlus, ImageIcon, Plus } from 'lucide-react'
+import { FolderOpen, FolderPlus, ImageIcon, Play, Plus, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { SELECTION_MODES } from '@shared/constants'
 import type { Project } from '@shared/types'
@@ -8,9 +8,10 @@ import { ProjectActionsMenu } from '../components/ProjectActions'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount, formatDate } from '../lib/format'
+import { canStart, isRunning, startLabel, thumbUrl } from '../lib/progress'
 
 export function Projects() {
-  const { pageParams, navigate, toast, projects: active } = useApp()
+  const { pageParams, navigate, toast, projects: active, progress, runAction } = useApp()
   const [showArchived, setShowArchived] = useState(false)
   const [all, setAll] = useState<Project[] | null>(null)
   const [selected, setSelected] = useState<number | null>(pageParams.projectId ?? null)
@@ -35,7 +36,8 @@ export function Projects() {
             <ul>
               {list.map((p) => (
                 <li key={p.id} onClick={() => setSelected(p.id)} className={cx('flex items-center gap-4 p-3 rounded-xl cursor-pointer', current?.id === p.id ? 'bg-primary-soft' : 'hover:bg-bg')}>
-                  <div className="w-[84px] h-[52px] rounded-thumb bg-primary-soft text-primary/60 flex items-center justify-center shrink-0 border border-line"><ImageIcon className="size-5" /></div>
+                  <div className="w-[84px] h-[52px] rounded-thumb bg-primary-soft text-primary/60 flex items-center justify-center shrink-0 border border-line overflow-hidden">
+                    {p.coverImageId ? <img src={thumbUrl(p.id, p.coverImageId)} alt="" className="size-full object-cover" /> : <ImageIcon className="size-5" />}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[15px] font-semibold truncate">{p.name}{p.archived && <span className="ml-2 text-[11px] text-muted font-normal">Archived</span>}</div>
                     <div className="text-[13px] text-fg-2">{p.eventType} · {formatDate(p.eventDate ?? p.createdAt)} · {formatCount(p.totalPhotos)} photos</div>
@@ -71,7 +73,12 @@ export function Projects() {
                 <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => call(api().projects.openSourceFolder(current.id)).catch((e) => toast('error', e.message))}>Source</Button>
                 <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => call(api().projects.openDestinationFolder(current.id)).catch((e) => toast('error', e.message))}>Destination</Button>
               </div>
-              <p className="mt-4 text-[12px] text-muted">AI processing for this project becomes available with the scanning & analysis pipeline (Phase 2–6).</p>
+              <div className="flex gap-2 mt-3">
+                {canStart(current.status) && <Button size="sm" icon={<Play className="size-4" />} disabled={isRunning(progress)} title={isRunning(progress) ? 'Another project is processing' : undefined}
+                  onClick={() => void runAction(() => call(api().processing.start(current.id))).then((ok) => ok && navigate('processing', { projectId: current.id }))}>{startLabel(current.status)}</Button>}
+                <Button size="sm" variant="secondary" icon={<Sparkles className="size-4" />} onClick={() => navigate('processing', { projectId: current.id })}>View Processing</Button>
+              </div>
+              <p className="mt-4 text-[12px] text-muted">Scanning reads metadata and builds thumbnails. Duplicate detection, grouping and quality analysis arrive in Phases 3–6.</p>
             </Card>
           )}
         </div>

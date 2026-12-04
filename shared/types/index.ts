@@ -41,7 +41,7 @@ export interface Project {
   sources: ProjectSource[]
   totalPhotos: number
   selectedPhotos: number
-  coverImagePath: string | null
+  coverImageId: number | null
 }
 
 export interface CreateProjectInput {
@@ -145,3 +145,59 @@ export interface AppInfo {
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
+
+export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'done'
+
+export interface ProcessingProgress {
+  projectId: number
+  projectName: string
+  jobId: number
+  stage: ProcessingStage
+  state: 'running' | 'pausing' | 'paused' | 'cancelling' | 'cancelled' | 'done' | 'failed' | 'disconnected'
+  /** Items processed in the current stage. */
+  processed: number
+  /** Total for the current stage; null when not yet known (discovery) → show indeterminate progress. */
+  total: number | null
+  failed: number
+  discovered: number
+  ratePerSec: number | null
+  elapsedMs: number
+  /** Only provided once enough items were processed for a stable estimate. */
+  etaMs: number | null
+  currentFile: string | null
+  currentImageId: number | null
+  message: string | null
+}
+
+export interface ProjectScanSummary {
+  total: number
+  totalBytes: number
+  pending: number
+  done: number
+  failed: number
+  unsupported: number
+  missing: number
+  formats: Record<string, number>
+  rawJpegPairs: number
+  withCaptureTime: number
+}
+
+export interface ImageSummary {
+  id: number
+  filename: string
+  relPath: string
+  ext: string
+  sizeBytes: number
+  width: number | null
+  height: number | null
+  captureTime: string | null
+  cameraMake: string | null
+  cameraModel: string | null
+  metaStatus: 'pending' | 'done' | 'failed' | 'unsupported' | 'missing'
+  metaError: string | null
+  hasThumb: boolean
+}
+
+export interface JobEvent { id: number; projectId: number; level: 'info' | 'success' | 'warning' | 'error'; message: string; createdAt: string }
+
+export interface CacheInfo { thumbnailBytes: number; thumbnailCount: number; path: string }

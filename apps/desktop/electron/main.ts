@@ -4,9 +4,13 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { IPC } from '@shared/contracts/ipc'
 import { openDatabase, type Db } from '../../../database/connection'
+import { addNotification } from '../../../database/repositories/notifications'
 import { EngineManager } from './services/engine'
 import { AuthorizedRoots, isWithin } from './services/paths'
 import { listVolumes, watchVolumes } from './services/storage'
+import { ProcessingManager } from './services/processing'
+import { recoverInterruptedJobs } from '../../../database/repositories/jobs'
+import { getProject } from '../../../database/repositories/projects'
 import { broadcast, registerHandlers } from './ipc/handlers'
 
 const MEDIA_SCHEME = 'pixvani-media'
@@ -69,11 +73,15 @@ app.whenReady().then(async () => {
   const dbPath = path.join(userData, 'pixvani.db')
   db = openDatabase(dbPath)
 
-  // Serves only files inside Pixvani's own media folder (e.g. the user-chosen hero image).
+  const thumbsDir = path.join(userData, 'thumbs')
+  // Serves only Pixvani's own cache files: pixvani-media://local/<file> (media) and pixvani-media://thumb/<project>/<image>.jpg.
   protocol.handle(MEDIA_SCHEME, (req) => {
-    const name = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '')
-    const file = path.join(mediaDir, path.basename(name))
-    if (!isWithin(file, mediaDir)) return new Response('Forbidden', { status: 403 })
+    const u = new URL(req.url)
+    const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean)
+    let file: string | null = null
+    if (u.host === 'local' && parts.length === 1) file = path.join(mediaDir, path.basename(parts[0]))
+    if (u.host === 'thumb' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+\.jpg$/.test(parts[1])) file = path.join(thumbsDir, parts[0], parts[1])
+    if (!file || !isWithin(file, path.dirname(file))) return new Response('Forbidden', { status: 403 })
     return net.fetch(pathToFileURL(file).toString())
   })
 
@@ -88,9 +96,25 @@ app.whenReady().then(async () => {
   engine = new EngineManager(appRoot)
   engine.on('status', (s) => broadcast(IPC.engineStatusEvent, s))
 
+  for (const pid of recoverInterruptedJobs(db)) {
+    const p = getProject(db, pid)
+    if (p) addNotification(db, 'warning', `Processing of “${p.name}” was interrupted`, 'Progress was saved. Open AI Processing to resume.')
+  }
+  const processing = new ProcessingManager(db, engine, thumbsDir)
+  processing.on('progress', (p) => broadcast(IPC.procProgressEvent, p))
+  processing.on('log', (e) => broadcast(IPC.procLogEvent, e))
+
   const roots = new AuthorizedRoots()
   const isTrustedSender = (e: IpcMainInvokeEvent) => !!e.senderFrame && isTrustedUrl(e.senderFrame.url)
-  const { notify } = registerHandlers({ db, engine, roots, mediaDir, isTrustedSender, dbPath })
+  const { notify } = registerHandlers({ db, engine, processing, thumbsDir, roots, mediaDir, isTrustedSender, dbPath })
+
+  processing.on('finished', (pid: number, outcome: string) => {
+    const p = getProject(db!, pid)
+    if (!p) return
+    if (outcome === 'done') notify('success', `Scan finished: ${p.name}`, `${p.totalPhotos.toLocaleString('en-IN')} photos ready for analysis.`)
+    if (outcome === 'disconnected') notify('error', `Source drive disconnected: ${p.name}`, 'Progress was saved. Reconnect the drive and resume.')
+    if (outcome === 'failed') notify('error', `Processing stopped: ${p.name}`, 'See the activity log in AI Processing.')
+  })
 
   let lastEngineState = ''
   engine.on('status', (s) => {
@@ -105,6 +129,7 @@ app.whenReady().then(async () => {
     const now = new Set(vols.map((v) => v.mountPath))
     for (const v of vols) if (!knownVolumes.has(v.mountPath)) notify('info', `Storage connected: ${v.name}`, v.mountPath)
     for (const m of knownVolumes) if (!now.has(m)) notify('warning', 'Storage disconnected', m)
+    await processing.checkConnection()
     knownVolumes = now
     broadcast(IPC.storageChanged, vols)
   })
@@ -118,6 +143,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 
 app.on('before-quit', () => {
+  // Any running job stays marked 'running' and is recovered as 'paused' on next launch (batches are committed).
   stopWatching?.()
   void engine?.stop()
   try { db?.close() } catch { /* already closed */ }

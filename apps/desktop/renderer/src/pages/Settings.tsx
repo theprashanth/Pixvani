@@ -1,12 +1,12 @@
 import { CircleCheck, CircleX, FolderOpen, RefreshCw } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { DEFAULT_QUALITY_WEIGHTS, SELECTION_MODES } from '@shared/constants'
-import type { AppInfo, ThemePreference } from '@shared/types'
+import type { AppInfo, CacheInfo, ThemePreference } from '@shared/types'
 import { Header } from '../components/Header'
-import { Button, Card, Toggle, inputCls } from '../components/ui'
+import { Button, Card, ConfirmDialog, Toggle, inputCls } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
-import { cx } from '../lib/format'
+import { cx, formatBytes, formatCount } from '../lib/format'
 
 function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
   return (
@@ -31,7 +31,9 @@ export function Settings() {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [studio, setStudio] = useState(prefs?.studioName ?? '')
   const [restarting, setRestarting] = useState(false)
-  useEffect(() => { call(api().app.info()).then(setInfo).catch(() => {}) }, [])
+  const [cache, setCache] = useState<CacheInfo | null>(null)
+  const [clearing, setClearing] = useState(false)
+  useEffect(() => { call(api().app.info()).then(setInfo).catch(() => {}); call(api().cache.info()).then(setCache).catch(() => {}) }, [])
   if (!prefs) return null
 
   const pickDefault = async (key: 'defaultSourceFolder' | 'defaultDestinationFolder') => {
@@ -103,13 +105,23 @@ export function Settings() {
         <Section title="Storage & Privacy">
           <Row label="Database"><span className="text-[13px] text-fg-2 break-all" data-selectable>{info?.databasePath ?? '—'}</span></Row>
           <Row label="App data folder"><span className="text-[13px] text-fg-2 break-all" data-selectable>{info?.userDataPath ?? '—'}</span></Row>
-          <Row label="Caches" hint="Thumbnails, AI and face data"><span className="text-[13px] text-fg-2">No caches have been created yet. Clearing controls appear once analysis is available.</span></Row>
+          <Row label="Thumbnail cache" hint="Re-created when a project is rescanned">
+            <div className="flex items-center gap-3">
+              <span className="flex-1 text-[13px] text-fg-2">{cache ? `${formatCount(cache.thumbnailCount)} thumbnails · ${formatBytes(cache.thumbnailBytes)}` : '—'}</span>
+              <Button size="sm" variant="secondary" disabled={!cache?.thumbnailCount} onClick={() => setClearing(true)}>Clear Thumbnails</Button>
+            </div>
+          </Row>
+          <Row label="AI & face data"><span className="text-[13px] text-fg-2">None stored yet — face analysis arrives in Phase 4.</span></Row>
         </Section>
+
+        <ConfirmDialog open={clearing} onClose={() => setClearing(false)} title="Clear thumbnail cache?" confirmLabel="Clear Thumbnails"
+          body={<p className="text-[14px]">Deletes Pixvani's cached thumbnails only. Original photos are not touched. Rescan a project to rebuild its thumbnails.</p>}
+          onConfirm={async () => { try { setCache(await call(api().cache.clearThumbnails())) } catch (e) { toast('error', (e as Error).message) } }} />
 
         <Section title="About">
           <Row label="Pixvani"><span className="text-[13px]">Version {info?.version ?? '—'} — Your Moments. Your Choice.</span></Row>
           <Row label="Runtime"><span className="text-[13px] text-fg-2">Electron {info?.electron} · Node {info?.node} · SQLite {info?.sqlite} · {info?.platform}/{info?.arch}</span></Row>
-          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow. See docs/AI_MODELS.md for model licences.</span></Row>
+          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow, rawpy/LibRaw (LGPL/CDDL), pillow-heif/libheif (LGPL). See docs/AI_MODELS.md for model licences.</span></Row>
         </Section>
       </div>
     </div>

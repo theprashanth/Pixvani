@@ -19,6 +19,7 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     win.setSize(Number(process.env.PIXVANI_W ?? 1600), Number(process.env.PIXVANI_H ?? 1000))
     await sleep(3500)
+    if (process.env.PIXVANI_EVAL) { await win.webContents.executeJavaScript(process.env.PIXVANI_EVAL); await sleep(Number(process.env.PIXVANI_EVAL_WAIT ?? 3000)) }
     for (const theme of (process.env.PIXVANI_THEMES ?? 'light').split(',')) {
       await win.webContents.executeJavaScript(`document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
       for (const p of pages) {

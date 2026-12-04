@@ -18,6 +18,20 @@ def handle(msg: dict) -> tuple[str, bool]:
         info = capabilities.detect()
         info.update({"engine_version": ENGINE_VERSION, "protocol_version": PROTOCOL_VERSION, "pid": os.getpid()})
         return ok(msg["id"], typ, info), False
+    if typ == "extract_metadata":
+        items = msg["payload"].get("items")
+        if not isinstance(items, list) or not all(
+            isinstance(i, dict) and isinstance(i.get("id"), int) and isinstance(i.get("path"), str) and isinstance(i.get("thumb_path"), str)
+            for i in items
+        ):
+            return err(msg["id"], typ, "payload.items must be a list of {id:int, path:str, thumb_path:str}"), False
+        if len(items) > 256:
+            return err(msg["id"], typ, "batch too large"), False
+        size = int(msg["payload"].get("thumb_size", 512))
+        workers = int(msg["payload"].get("workers", 4))
+        from pixvani_engine.scanner.metadata import process_batch
+
+        return ok(msg["id"], typ, {"results": process_batch(items, max(64, min(size, 2048)), workers)}), False
     if typ == "shutdown":
         return ok(msg["id"], typ, {"bye": True}), True
     return err(msg["id"], typ, f"unknown request type: {typ}"), False

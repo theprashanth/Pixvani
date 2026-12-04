@@ -42,6 +42,22 @@ const api: PixvaniApi = {
     restart: () => invoke(IPC.engineRestart),
     onStatus: (cb) => listen(IPC.engineStatusEvent, cb)
   },
+  processing: {
+    start: (id) => invoke(IPC.procStart, id),
+    pause: (id) => invoke(IPC.procPause, id),
+    cancel: (id) => invoke(IPC.procCancel, id),
+    retryFailed: (id) => invoke(IPC.procRetry, id),
+    active: () => invoke(IPC.procActive),
+    summary: (id) => invoke(IPC.procSummary, id),
+    log: (id) => invoke(IPC.procLog, id),
+    images: (id, opts) => invoke(IPC.procImages, id, opts),
+    onProgress: (cb) => listen(IPC.procProgressEvent, cb),
+    onLog: (cb) => listen(IPC.procLogEvent, cb)
+  },
+  cache: {
+    info: () => invoke(IPC.cacheInfo),
+    clearThumbnails: () => invoke(IPC.cacheClearThumbs)
+  },
   notifications: {
     list: () => invoke(IPC.notificationsList),
     markAllRead: () => invoke(IPC.notificationsMarkRead),

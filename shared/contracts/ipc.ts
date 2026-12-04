@@ -1,4 +1,5 @@
 import type {
+  CacheInfo, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume
 } from '../types'
@@ -45,6 +46,23 @@ export interface PixvaniApi {
     restart(): Promise<Result<EngineStatus>>
     onStatus(cb: (status: EngineStatus) => void): () => void
   }
+  processing: {
+    /** Starts a scan, or resumes a paused/interrupted one. */
+    start(projectId: number): Promise<Result<true>>
+    pause(projectId: number): Promise<Result<true>>
+    cancel(projectId: number): Promise<Result<true>>
+    retryFailed(projectId: number): Promise<Result<true>>
+    active(): Promise<Result<ProcessingProgress | null>>
+    summary(projectId: number): Promise<Result<ProjectScanSummary>>
+    log(projectId: number): Promise<Result<JobEvent[]>>
+    images(projectId: number, opts: { offset: number; limit: number; status?: ImageSummary['metaStatus'] }): Promise<Result<ImageSummary[]>>
+    onProgress(cb: (p: ProcessingProgress) => void): () => void
+    onLog(cb: (e: JobEvent) => void): () => void
+  }
+  cache: {
+    info(): Promise<Result<CacheInfo>>
+    clearThumbnails(): Promise<Result<CacheInfo>>
+  }
   notifications: {
     list(): Promise<Result<AppNotification[]>>
     markAllRead(): Promise<Result<true>>
@@ -75,6 +93,18 @@ export const IPC = {
   engineStatus: 'engine:status',
   engineRestart: 'engine:restart',
   engineStatusEvent: 'engine:statusEvent',
+  procStart: 'proc:start',
+  procPause: 'proc:pause',
+  procCancel: 'proc:cancel',
+  procRetry: 'proc:retry',
+  procActive: 'proc:active',
+  procSummary: 'proc:summary',
+  procLog: 'proc:log',
+  procImages: 'proc:images',
+  procProgressEvent: 'proc:progress',
+  procLogEvent: 'proc:logEvent',
+  cacheInfo: 'cache:info',
+  cacheClearThumbs: 'cache:clearThumbs',
   notificationsList: 'notifications:list',
   notificationsMarkRead: 'notifications:markRead',
   notificationsNew: 'notifications:new'

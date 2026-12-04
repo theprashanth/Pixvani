@@ -5,15 +5,15 @@ interface ProjectRow {
   id: number; name: string; event_type: string; event_date: string | null; notes: string | null
   destination_path: string; selection_mode: string; preferences_json: string; status: string
   archived: number; created_at: string; updated_at: string
-  image_count: number; selected_count: number; cover_path: string | null
+  image_count: number; selected_count: number; cover_id: number | null
 }
 interface SourceRow { id: number; project_id: number; path: string; recursive: number; volume_path: string | null; photo_count: number | null; total_bytes: number | null }
 
 const BASE_SELECT = `
   SELECT p.*,
-    (SELECT COUNT(*) FROM images i WHERE i.project_id = p.id) AS image_count,
+    (SELECT COUNT(*) FROM images i WHERE i.project_id = p.id AND i.meta_status != 'missing') AS image_count,
     (SELECT COUNT(*) FROM selection_decisions d WHERE d.project_id = p.id AND d.decision = 'selected') AS selected_count,
-    (SELECT abs_path FROM images i WHERE i.id = p.cover_image_id) AS cover_path
+    (SELECT id FROM images i WHERE i.id = p.cover_image_id AND i.thumb_path IS NOT NULL) AS cover_id
   FROM projects p`
 
 function mapSource(r: SourceRow): ProjectSource {
@@ -49,7 +49,7 @@ function hydrate(db: Db, rows: ProjectRow[]): Project[] {
       sources,
       totalPhotos: r.image_count > 0 ? r.image_count : scanned,
       selectedPhotos: r.selected_count,
-      coverImagePath: r.cover_path
+      coverImageId: r.cover_id
     }
   })
 }

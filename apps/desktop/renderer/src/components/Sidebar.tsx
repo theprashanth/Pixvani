@@ -4,6 +4,7 @@ import type { EngineState } from '@shared/types'
 import { useApp, type Page } from '../stores/app'
 import { cx, formatBytes } from '../lib/format'
 import { LogoMark } from './Logo'
+import { isRunning } from '../lib/progress'
 
 const NAV: { page: Page; label: string; icon: ReactNode; badge?: string }[] = [
   { page: 'dashboard', label: 'Dashboard', icon: <House /> },
@@ -34,7 +35,9 @@ export function Sidebar() {
   const external = volumes.filter((v) => !v.isInternal)
   const vol = external[0] ?? volumes.find((v) => v.isInternal)
   const used = vol ? ((vol.totalBytes - vol.freeBytes) / vol.totalBytes) * 100 : 0
-  const eng = ENGINE_LABEL[engine?.state ?? 'initializing']
+  const progress = useApp((s) => s.progress)
+  const busy = isRunning(progress)
+  const eng = ENGINE_LABEL[busy && engine?.state === 'ready' ? 'processing' : engine?.state ?? 'initializing']
 
   const item = (n: { page: Page; label: string; icon: ReactNode; badge?: string }) => {
     const active = page === n.page

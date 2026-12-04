@@ -86,7 +86,8 @@ export function NewProject() {
         sources: sources.map((s) => ({ path: s.path, recursive: s.recursive })), destinationPath: dest!, selectionMode: mode, preferences: selPrefs
       }))
       await refreshProjects()
-      navigate('projects', { projectId: p.id })
+      try { await call(api().processing.start(p.id)) } catch (e) { toast('warning', `Project created, but scanning could not start: ${(e as Error).message}`) }
+      navigate('processing', { projectId: p.id })
     } catch (e) {
       toast('error', (e as Error).message)
     } finally { setCreating(false) }
@@ -210,7 +211,7 @@ export function NewProject() {
               <span className="text-fg-2">Destination</span><span className="font-medium break-all">{dest}</span>
               <span className="text-fg-2">Mode</span><span className="font-medium">{SELECTION_MODES.find((m) => m.id === mode)?.label}</span>
             </div>
-            <p className="mt-3 text-[12px] text-muted">The project is saved now. The AI analysis pipeline (scanning, duplicate and group detection) is being added in the next development phase; you will be able to start it from the project.</p>
+            <p className="mt-3 text-[12px] text-muted">Pixvani will now scan the folders: discover every photo, read capture metadata and build thumbnails (stored in Pixvani's app folder, never on your drive). Duplicate detection, grouping and quality analysis are added in the next development phases.</p>
           </div>
         )}
 
@@ -218,7 +219,7 @@ export function NewProject() {
           <Button variant="secondary" icon={<ChevronLeft className="size-4" />} onClick={() => (step === 0 ? navigate('dashboard') : setStep(step - 1))}>{step === 0 ? 'Cancel' : 'Back'}</Button>
           {step < 3
             ? <Button disabled={!canNext} onClick={() => setStep(step + 1)}>Continue <ChevronRight className="size-4" /></Button>
-            : <Button loading={creating} onClick={() => void create()}>Create Project</Button>}
+            : <Button loading={creating} onClick={() => void create()}>Create Project & Scan Photos</Button>}
         </div>
       </Card>
     </div>
