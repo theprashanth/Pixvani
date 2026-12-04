@@ -1,5 +1,10 @@
 import type { ProcessingProgress, ProjectStatus } from '@shared/types'
 
+/** Projects that have been analysed and can be reviewed in Selections. */
+export const isReviewable = (s: ProjectStatus) => s === 'in_review' || s === 'ready_to_export' || s === 'completed'
+/** Where a project opens: Selections once analysed, else AI Processing. */
+export const projectHome = (s: ProjectStatus) => (isReviewable(s) ? 'selections' as const : 'processing' as const)
+
 export const isRunning = (p: ProcessingProgress | null) => !!p && (p.state === 'running' || p.state === 'pausing' || p.state === 'cancelling')
 
 export function formatDuration(ms: number | null | undefined): string {

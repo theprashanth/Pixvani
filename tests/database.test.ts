@@ -3,6 +3,7 @@ import { migrate, openDatabase } from '../database/connection'
 import { MIGRATIONS } from '../database/migrations'
 import { createProject, getProject, listProjects, removeProject, renameProject, setProjectArchived } from '../database/repositories/projects'
 import { getDashboardStats } from '../database/repositories/stats'
+import { setOverride } from '../database/repositories/selection'
 import { getPreferences, setPreferences, DEFAULT_PREFERENCES } from '../database/repositories/preferences'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 import type { CreateProjectInput } from '../shared/types'
@@ -41,25 +42,26 @@ describe('database', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM project_sources').get()).toEqual({ n: 0 })
   })
 
-  it('computes filtered % and space saved only from finalized projects', () => {
+  it('dashboard counts come from fingerprints and the live selection of reviewable projects', () => {
     const db = openDatabase(':memory:')
     const a = createProject(db, input())
     const b = createProject(db, input({ name: 'In progress' }))
     const src = (pid: number) => (db.prepare('SELECT id FROM project_sources WHERE project_id = ?').get(pid) as { id: number }).id
     const addImg = (pid: number, n: number, size: number) => Number(db.prepare(
-      `INSERT INTO images (project_id, source_id, abs_path, rel_path, filename, ext, size_bytes, mtime_ms, analysis_status) VALUES (?, ?, ?, ?, ?, 'jpg', ?, 0, 'analyzed')`
-    ).run(pid, src(pid), `/x/${pid}/${n}.jpg`, `${n}.jpg`, `${n}.jpg`, size).lastInsertRowid)
+      `INSERT INTO images (project_id, source_id, abs_path, rel_path, filename, ext, size_bytes, mtime_ms, phash) VALUES (?, ?, ?, ?, ?, 'jpg', ?, 0, ?)`
+    ).run(pid, src(pid), `/x/${pid}/${n}.jpg`, `${n}.jpg`, `${n}.jpg`, size, `000000000000000${n}`).lastInsertRowid)
     const ids = [1, 2, 3, 4].map((n) => addImg(a.id, n, 100))
     addImg(b.id, 1, 100)
-    db.prepare(`INSERT INTO selection_decisions (project_id, image_id, decision, origin, finalized) VALUES (?, ?, 'selected', 'ai', 1)`).run(a.id, ids[0])
-    db.prepare("UPDATE projects SET status = 'completed' WHERE id = ?").run(a.id)
+    // Unique photos are kept; three are left out by the user.
+    for (const id of ids.slice(1)) setOverride(db, id, 'reject')
+    db.prepare("UPDATE projects SET status = 'in_review' WHERE id = ?").run(a.id)
     const s = getDashboardStats(db)
     expect(s.totalProjects).toBe(2)
     expect(s.photosAnalyzed).toBe(5)
     expect(s.photosSelected).toBe(1)
     expect(s.photosFilteredPct).toBe(75)
     expect(s.exportSpaceSavedBytes).toBe(300)
-    expect(s.incompleteProjects).toBe(1)
+    expect(s.incompleteProjects).toBe(2)
   })
 
   it('persists preferences and ignores unknown keys', () => {
