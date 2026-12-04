@@ -2,7 +2,7 @@
 
 Pixvani is a closed-source commercial app. Everything it ships must allow commercial use and redistribution, and
 nothing may be GPL. LGPL libraries are allowed only as separate dynamic libraries that a user can replace; the app
-ships their licence texts and source offers. Model licences: see [AI_MODELS.md](../AI_MODELS.md).
+ships their licence texts and source offers.
 
 ## Outcome
 
@@ -22,7 +22,7 @@ ships their licence texts and source offers. Model licences: see [AI_MODELS.md](
 | certifi | MPL-2.0 | yes | File-level copyleft, shipped unmodified. Licence text included. |
 | python-dateutil, pyparsing, packaging, cffi, pycparser, contourpy, cycler, kiwisolver, fonttools, tzdata | BSD / MIT / Apache-2.0 | yes | Transitive dependencies of matplotlib and mediapipe. |
 | Python runtime | PSF-2.0 | yes | |
-| Models: YuNet (MIT), SFace (Apache-2.0), DINOv2-small (Apache-2.0), MediaPipe Face Landmarker (Apache-2.0) | — | downloaded on first run | SHA-256-pinned in `engine/models.json`. Details in AI_MODELS.md. |
+| Models: YuNet (MIT), SFace (Apache-2.0), DINOv2-small (Apache-2.0), MediaPipe Face Landmarker (Apache-2.0) | — | downloaded on first run | SHA-256-pinned in `engine/models.json`. |
 
 Dev-only tools (vite, electron-vite, vitest, typescript, tailwind compiler, @types) are not shipped. The CSS that
 Tailwind generates is our own.

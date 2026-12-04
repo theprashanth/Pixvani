@@ -8,3 +8,12 @@ __pycache__/
 .DS_Store
 *.log
 build/
+
+# Internal docs kept local only (not published)
+/HANDOFF.md
+/PROGRESS.md
+/DEVELOPMENT_ROADMAP.md
+/PRODUCT_SPEC.md
+/AI_MODELS.md
+/docs/SECURITY_REVIEW.md
+/CHANGELOG.md
