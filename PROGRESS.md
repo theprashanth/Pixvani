@@ -1,5 +1,28 @@
 # Progress
 
+## Phase 3 — Duplicate detection (2026-12-04) ✅
+
+**Implemented**
+- Engine fingerprints: SHA-256 (streamed, read-only, only for files whose size collides with another file), 64-bit DCT pHash, 64-bit dHash, 16×16 pixel signature — computed from the oriented thumbnail.
+- Grouping (`apps/desktop/electron/analysis/duplicates.ts`, pure & deterministic):
+  - *Exact*: identical SHA-256; kept copy = earliest capture, then shortest path.
+  - *Visually identical*: re-encoded/resized/metadata-stripped copies (pHash ≤ 2, dHash ≤ 3, pixel MAD ≤ 3), complete linkage; kept copy = highest resolution, then largest file.
+  - *Similar shots*: candidates only from capture-time neighbours, filename neighbours and 6-band multi-index hashing (no all-pairs); complete-linkage split to prevent chaining; shots > 30 min apart need stronger evidence; confidence from max intra-group distance, time span and size; non-high groups flagged *needs review*.
+  - Exact copies inside a similar setup stay attached to their original; RAW files with a JPEG companion travel with the JPEG.
+- Manual decisions are locked (`manual = 1`) and never overwritten by re-analysis: change kept photo, "Looks right", "Not duplicates", remove a photo from a group, reset my edits, undo of the last action.
+- Pipeline stages `fingerprints` → `grouping` (checkpointed, pausable); projects move to *In Review*; rescanning a finished project starts from discovery.
+- Selections workspace: category filters with counts, unique-photo count, sensitivity (conservative / balanced / aggressive) with "Re-run grouping", group cards with grouping-confidence badge (kept separate from quality), kept copy / preview pick, copy badges, photo details panel.
+
+**Tests executed:** `npm test` 29/29 — 10 algorithm tests (TC1 exact, TC2/TC3 separate setups, TC6 time-distant shots, TC7 unique, anti-chaining for identical & similar, sensitivity, 20k photos < 3 s) and a real-engine integration test (10 byte-identical copies → 1 group with original kept; re-encoded copy → identical with full-res kept; repeated setup grouped without pulling in unique photos; manual choice survives re-grouping). `npm run test:engine` 13/13. Real app: 400 distinct scenes + 6 exact copies + 2 re-encodes → exactly 3 exact and 2 identical groups, 0 false similar groups; grouping 408 photos took 13 ms.
+
+**Known limitations**
+- Perceptual hashes see overall appearance, not people. A drifting sequence of one setup may be split conservatively (and flagged), and different people in the same pose/background could in principle look similar — face-aware grouping (Phase 4) addresses both. Similar groups are labelled preliminary in the UI.
+- The "preview pick" in similar groups is the most typical photo, not the best one; quality-based selection arrives in Phases 5–6.
+- Cross-camera shots with unsynchronised clocks are only matched when visually very close (pHash ≤ 5) or adjacent by filename.
+- Undo covers the last action only; full undo/redo history is Phase 7.
+- Grouping runs on the main process thread (13 ms for 408 photos, ~1 s estimated for 20k); move to a worker if large projects show UI stalls.
+
+
 ## Phase 2 — Native storage integration (2026-12-04) ✅
 
 **Implemented**

@@ -32,6 +32,16 @@ def handle(msg: dict) -> tuple[str, bool]:
         from pixvani_engine.scanner.metadata import process_batch
 
         return ok(msg["id"], typ, {"results": process_batch(items, max(64, min(size, 2048)), workers)}), False
+    if typ == "hash_images":
+        items = msg["payload"].get("items")
+        if not isinstance(items, list) or len(items) > 256 or not all(
+            isinstance(i, dict) and isinstance(i.get("id"), int) and isinstance(i.get("path"), str) and isinstance(i.get("thumb_path"), str)
+            for i in items
+        ):
+            return err(msg["id"], typ, "payload.items must be ≤256 of {id:int, path:str, thumb_path:str, want_sha?:bool}"), False
+        from pixvani_engine.duplicates.hashing import hash_batch
+
+        return ok(msg["id"], typ, {"results": hash_batch(items, int(msg["payload"].get("workers", 4)))}), False
     if typ == "shutdown":
         return ok(msg["id"], typ, {"bye": True}), True
     return err(msg["id"], typ, f"unknown request type: {typ}"), False

@@ -1,5 +1,5 @@
 import type {
-  CacheInfo, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
+  CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume
 } from '../types'
@@ -59,6 +59,20 @@ export interface PixvaniApi {
     onProgress(cb: (p: ProcessingProgress) => void): () => void
     onLog(cb: (e: JobEvent) => void): () => void
   }
+  groups: {
+    summary(projectId: number): Promise<Result<DuplicateSummary>>
+    list(projectId: number, opts: { kind?: GroupKind | 'review'; offset: number; limit: number }): Promise<Result<DuplicateGroup[]>>
+    /** User picks the photo to keep. Locks the group against re-analysis. */
+    setRepresentative(groupId: number, imageId: number): Promise<Result<DuplicateGroup>>
+    confirm(groupId: number): Promise<Result<DuplicateGroup>>
+    /** "Not duplicates": all photos are treated as unique. Reversible. */
+    dismiss(groupId: number, dismissed: boolean): Promise<Result<DuplicateGroup>>
+    removeMember(groupId: number, imageId: number): Promise<Result<DuplicateGroup>>
+    /** Discards the user's edits for this group so the next analysis may regroup it. */
+    reset(groupId: number): Promise<Result<true>>
+    /** Re-runs grouping with current sensitivity; user-edited groups are preserved. */
+    regroup(projectId: number): Promise<Result<DuplicateSummary>>
+  }
   cache: {
     info(): Promise<Result<CacheInfo>>
     clearThumbnails(): Promise<Result<CacheInfo>>
@@ -103,6 +117,14 @@ export const IPC = {
   procImages: 'proc:images',
   procProgressEvent: 'proc:progress',
   procLogEvent: 'proc:logEvent',
+  groupsSummary: 'groups:summary',
+  groupsList: 'groups:list',
+  groupsSetRep: 'groups:setRep',
+  groupsConfirm: 'groups:confirm',
+  groupsDismiss: 'groups:dismiss',
+  groupsRemoveMember: 'groups:removeMember',
+  groupsReset: 'groups:reset',
+  groupsRegroup: 'groups:regroup',
   cacheInfo: 'cache:info',
   cacheClearThumbs: 'cache:clearThumbs',
   notificationsList: 'notifications:list',

@@ -54,6 +54,16 @@ const api: PixvaniApi = {
     onProgress: (cb) => listen(IPC.procProgressEvent, cb),
     onLog: (cb) => listen(IPC.procLogEvent, cb)
   },
+  groups: {
+    summary: (id) => invoke(IPC.groupsSummary, id),
+    list: (id, opts) => invoke(IPC.groupsList, id, opts),
+    setRepresentative: (g, i) => invoke(IPC.groupsSetRep, g, i),
+    confirm: (g) => invoke(IPC.groupsConfirm, g),
+    dismiss: (g, d) => invoke(IPC.groupsDismiss, g, d),
+    removeMember: (g, i) => invoke(IPC.groupsRemoveMember, g, i),
+    reset: (g) => invoke(IPC.groupsReset, g),
+    regroup: (id) => invoke(IPC.groupsRegroup, id)
+  },
   cache: {
     info: () => invoke(IPC.cacheInfo),
     clearThumbnails: () => invoke(IPC.cacheClearThumbs)

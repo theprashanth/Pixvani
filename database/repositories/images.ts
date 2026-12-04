@@ -22,6 +22,8 @@ export function upsertDiscovered(db: Db, projectId: number, run: number, files: 
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id, abs_path) DO UPDATE SET
       seen_run = excluded.seen_run,
+      hash_status = CASE WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms THEN 'pending' ELSE images.hash_status END,
+      sha256 = CASE WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms THEN NULL ELSE images.sha256 END,
       meta_status = CASE
         WHEN images.size_bytes != excluded.size_bytes OR images.mtime_ms != excluded.mtime_ms OR images.meta_status = 'missing' THEN 'pending'
         ELSE images.meta_status END,
@@ -91,7 +93,8 @@ export function scanSummary(db: Db, projectId: number): ProjectScanSummary {
   return {
     total,
     totalBytes: rows.reduce((t, r) => t + (r.s === 'missing' ? 0 : r.b ?? 0), 0),
-    pending: by.pending ?? 0, done: by.done ?? 0, failed: by.failed ?? 0, unsupported: by.unsupported ?? 0, missing: by.missing ?? 0,
+    pending: by.pending ?? 0,
+    fingerprinted: (db.prepare("SELECT COUNT(*) n FROM images WHERE project_id = ? AND hash_status = 'done'").get(projectId) as { n: number }).n, done: by.done ?? 0, failed: by.failed ?? 0, unsupported: by.unsupported ?? 0, missing: by.missing ?? 0,
     formats, rawJpegPairs: pairs, withCaptureTime: dated
   }
 }

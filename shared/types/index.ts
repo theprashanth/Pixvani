@@ -131,6 +131,7 @@ export interface AppPreferences {
   defaultSourceFolder: string | null
   defaultDestinationFolder: string | null
   sidebarCollapsed: boolean
+  similaritySensitivity: SimilaritySensitivity
 }
 
 export interface AppInfo {
@@ -146,7 +147,7 @@ export interface AppInfo {
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
-export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'done'
+export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'grouping' | 'done'
 
 export interface ProcessingProgress {
   projectId: number
@@ -170,6 +171,7 @@ export interface ProcessingProgress {
 }
 
 export interface ProjectScanSummary {
+  fingerprinted: number
   total: number
   totalBytes: number
   pending: number
@@ -201,3 +203,30 @@ export interface ImageSummary {
 export interface JobEvent { id: number; projectId: number; level: 'info' | 'success' | 'warning' | 'error'; message: string; createdAt: string }
 
 export interface CacheInfo { thumbnailBytes: number; thumbnailCount: number; path: string }
+
+export type GroupKind = 'exact' | 'identical' | 'similar'
+export type SimilaritySensitivity = 'conservative' | 'balanced' | 'aggressive'
+
+export interface DuplicateGroup {
+  id: number
+  kind: GroupKind
+  representativeId: number | null
+  /** Grouping confidence 0–1. Independent of photo quality. */
+  confidence: number
+  confidenceLabel: 'high' | 'medium' | 'low'
+  needsReview: boolean
+  manual: boolean
+  dismissed: boolean
+  metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number }
+  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null }[]
+}
+
+export interface DuplicateSummary {
+  exact: { groups: number; photos: number }
+  identical: { groups: number; photos: number }
+  similar: { groups: number; photos: number }
+  needsReview: number
+  unique: number
+  fingerprinted: number
+  fingerprintPending: number
+}

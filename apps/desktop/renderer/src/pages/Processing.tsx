@@ -12,8 +12,9 @@ const PIPELINE = [
   { key: 'checking', label: 'Check sources' },
   { key: 'discovery', label: 'Discover photos' },
   { key: 'metadata', label: 'Metadata & thumbnails' },
-  { key: 'duplicates', label: 'Exact duplicates', future: 'Phase 3' },
-  { key: 'grouping', label: 'Similar groups', future: 'Phase 4' },
+  { key: 'fingerprints', label: 'Fingerprints' },
+  { key: 'grouping', label: 'Duplicate groups' },
+  { key: 'faces', label: 'Face-aware grouping', future: 'Phase 4' },
   { key: 'quality', label: 'Quality analysis', future: 'Phase 5' },
   { key: 'selection', label: 'Best photo selection', future: 'Phase 6' }
 ] as const
@@ -63,7 +64,7 @@ export function Processing() {
 
   const px = api()
   const stageIdx = live ? PIPELINE.findIndex((s) => s.key === live.stage) : -1
-  const scanned = summary && summary.total > 0 && summary.pending === 0
+  const scanned = summary && summary.total > 0 && summary.pending === 0 && project?.status === 'in_review'
   const pct = live?.total ? (live.processed / live.total) * 100 : null
 
   return (
@@ -113,7 +114,7 @@ export function Processing() {
                   {running && <Loader2 className="size-4 animate-spin text-primary" />}
                   {live ? (live.state === 'running' ? STAGE_LABEL[live.stage] : live.state === 'pausing' ? 'Pausing after current batch…' : live.state === 'cancelling' ? 'Cancelling…'
                     : live.state === 'disconnected' ? 'Source drive disconnected' : live.state === 'failed' ? 'Processing stopped' : live.state === 'paused' ? 'Paused' : live.state === 'cancelled' ? 'Cancelled' : 'Scan complete')
-                    : scanned ? 'Scan complete' : project?.status === 'paused' ? 'Paused — progress saved' : 'Not running'}
+                    : scanned ? 'Analysis complete' : project?.status === 'paused' ? 'Paused — progress saved' : 'Not running'}
                 </div>
                 {live?.message && <p className="text-[13px] text-error mt-1" data-selectable>{live.message}</p>}
                 {live?.currentFile && running && <p className="text-[12px] text-muted truncate mt-1" data-selectable>{live.currentFile}</p>}
@@ -132,7 +133,7 @@ export function Processing() {
                 </div>
               </div>
             </div>
-            <ol className="mt-5 grid grid-cols-7 gap-2">
+            <ol className="mt-5 grid grid-cols-8 gap-2">
               {PIPELINE.map((s, i) => {
                 const done = 'future' in s ? false : scanned || (stageIdx > i) || live?.stage === 'done'
                 const current = running && stageIdx === i
@@ -149,10 +150,11 @@ export function Processing() {
             </ol>
           </Card>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <SmallStat label="Photos found" value={formatCount(summary?.total)} sub={formatBytes(summary?.totalBytes)} />
             <SmallStat label="Metadata & thumbnails" value={formatCount(summary?.done)} sub={summary?.pending ? `${formatCount(summary.pending)} pending` : 'done'} />
             <SmallStat label="Could not read" value={formatCount((summary?.failed ?? 0) + (summary?.unsupported ?? 0))} sub={summary?.missing ? `${formatCount(summary.missing)} missing` : undefined} tone={summary && summary.failed + summary.unsupported > 0 ? 'text-warning' : undefined} />
+            <SmallStat label="Fingerprinted" value={formatCount(summary?.fingerprinted)} sub="for duplicate detection" />
             <SmallStat label="RAW + JPEG pairs" value={formatCount(summary?.rawJpegPairs)} sub={summary ? `${formatCount(summary.withCaptureTime)} with capture time` : undefined} />
           </div>
 

@@ -8,6 +8,8 @@ import { openDatabase, type Db } from '../database/connection'
 import { createProject, getProject } from '../database/repositories/projects'
 import { listImages, scanSummary } from '../database/repositories/images'
 import { latestJob, recoverInterruptedJobs } from '../database/repositories/jobs'
+import { groupCounts, listGroups, setRepresentative } from '../database/repositories/groups'
+import { copyFileSync } from 'node:fs'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 import type { ProcessingProgress } from '../shared/types'
 import { EngineManager } from '../apps/desktop/electron/services/engine'
@@ -117,7 +119,7 @@ describe('processing pipeline (real engine)', () => {
     await pm2.start(p.id)
     expect((await done).state).toBe('done')
     expect(scanSummary(db, p.id).done).toBe(150)
-    expect(getProject(db, p.id)!.status).toBe('not_started') // scanned; analysis phases not yet run
+    expect(getProject(db, p.id)!.status).toBe('in_review')
   }, 120000)
 
   it('pauses safely when the source disappears, refuses to resume until it is back', async () => {
@@ -155,5 +157,68 @@ describe('processing pipeline (real engine)', () => {
     await done
     expect(scanSummary(db, p.id)).toMatchObject({ total: 150, missing: 1 })
     renameSync(moved, path.join(src, 'DSC_0000.JPG'))
+  }, 120000)
+})
+
+describe('duplicate detection (real engine)', () => {
+  const dsrc = path.join(tmp, 'DupSSD', 'Event')
+  beforeAll(() => {
+    mkdirSync(dsrc, { recursive: true })
+    // 6 distinct scenes; scene 0 shot 8 times with small shifts (repeated setup)
+    execFileSync(PY, ['-c', `
+import sys, random
+from PIL import Image, ImageDraw
+d = sys.argv[1]
+def scene(seed, shift=0):
+    r = random.Random(seed)
+    im = Image.new('RGB', (900, 600), (r.randint(30,200), r.randint(30,200), r.randint(30,200)))
+    dr = ImageDraw.Draw(im)
+    for _ in range(14):
+        x, y, rad = r.randint(0,900), r.randint(0,600), r.randint(30,160)
+        dr.ellipse((x-rad+shift, y-rad, x+rad+shift, y+rad), fill=(r.randint(0,255), r.randint(0,255), r.randint(0,255)))
+    return im
+for s in range(1, 6):
+    ex = Image.Exif(); ex.get_ifd(0x8769)[36867] = f'2025:02:10 1{s}:00:00'
+    scene(s).save(f'{d}/UNIQUE_{s}.JPG', quality=90, exif=ex)
+for k in range(8):
+    ex = Image.Exif(); ex.get_ifd(0x8769)[36867] = f'2025:02:10 20:00:{k*3:02d}'
+    scene(100, shift=k*6).save(f'{d}/SETUP_{k}.JPG', quality=88 + k % 3, exif=ex)
+scene(200).save(f'{d}/ORIG.JPG', quality=95)
+scene(200).resize((600, 400)).save(f'{d}/ORIG_small_reencoded.JPG', quality=70)
+`, dsrc])
+    for (let i = 1; i <= 9; i++) copyFileSync(path.join(dsrc, 'UNIQUE_1.JPG'), path.join(dsrc, `UNIQUE_1 copy ${i}.JPG`))
+  }, 60000)
+
+  it('TC1/TC2/TC7: finds exact copies, re-encoded copies and a repeated setup; keeps unique photos', async () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'Dup', eventType: 'Reception', eventDate: null, notes: null, sources: [{ path: dsrc, recursive: true }], destinationPath: dest, selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    const pm = new ProcessingManager(db, engine, thumbs)
+    const done = waitFor(pm, ['done', 'failed'])
+    await pm.start(p.id)
+    expect((await done).state).toBe('done')
+    const c = groupCounts(db, p.id)
+    expect(c.exact).toEqual({ groups: 1, photos: 10 })
+    expect(c.identical).toEqual({ groups: 1, photos: 2 })
+    // pHash alone may split a drifting sequence conservatively, but must group only SETUP shots, all of them,
+    // and must flag any loose group for review.
+    const sims = listGroups(db, p.id, { kind: 'similar', offset: 0, limit: 20 })
+    const simNames = sims.flatMap((g) => g.members.map((m) => m.filename)).sort()
+    expect(simNames).toEqual(Array.from({ length: 8 }, (_, k) => `SETUP_${k}.JPG`))
+    expect(sims.length).toBeLessThanOrEqual(2)
+    for (const g of sims) if (g.confidenceLabel !== 'high') expect(g.needsReview).toBe(true)
+    const exact = listGroups(db, p.id, { kind: 'exact', offset: 0, limit: 5 })[0]
+    expect(exact.members.find((m) => m.imageId === exact.representativeId)!.filename).toBe('UNIQUE_1.JPG')
+    const ident = listGroups(db, p.id, { kind: 'identical', offset: 0, limit: 5 })[0]
+    expect(ident.members.find((m) => m.imageId === ident.representativeId)!.filename).toBe('ORIG.JPG')
+    expect(getProject(db, p.id)!.status).toBe('in_review')
+
+    // TC13-style: a manual choice survives re-analysis
+    const sim = listGroups(db, p.id, { kind: 'similar', offset: 0, limit: 5 })[0]
+    const other = sim.members.find((m) => m.imageId !== sim.representativeId)!.imageId
+    setRepresentative(db, sim.id, other)
+    pm.group(p.id)
+    const after = listGroups(db, p.id, { kind: 'similar', offset: 0, limit: 5 }).find((g) => g.id === sim.id)
+    expect(after).toMatchObject({ id: sim.id, representativeId: other, manual: true })
+    expect(groupCounts(db, p.id).exact.groups).toBe(1)
   }, 120000)
 })

@@ -12,7 +12,7 @@ export function formatDuration(ms: number | null | undefined): string {
 }
 
 export const STAGE_LABEL: Record<ProcessingProgress['stage'], string> = {
-  checking: 'Checking sources', discovery: 'Discovering photos', metadata: 'Reading metadata & thumbnails', done: 'Scan complete'
+  checking: 'Checking sources', discovery: 'Discovering photos', metadata: 'Reading metadata & thumbnails', fingerprints: 'Fingerprinting for duplicates', grouping: 'Grouping duplicates & similar shots', done: 'Analysis complete'
 }
 
 /** Project statuses from which processing can be (re)started or resumed. */

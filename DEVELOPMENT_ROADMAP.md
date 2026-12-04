@@ -2,7 +2,7 @@
 
 1. **Foundation** — Electron/React/TS, tokens, shell, dashboard, SQLite, secure IPC, themes. ✅
 2. **Storage integration** — wizard, volumes, validation, discovery, EXIF, thumbnails, checkpointed jobs, disconnect & restart recovery. ✅
-3. **Duplicate detection** — size prefilter + SHA-256, normalised pixel hash, pHash/dHash, review UI.
+3. **Duplicate detection** — size prefilter + SHA-256, pixel signature, pHash/dHash, anti-chaining grouping, review UI. ✅
 4. **Faces & grouping** — licensed model selection, face detection/landmarks/embeddings, image embeddings, conservative clustering, manual merge/split.
 5. **Quality scoring** — face & global metrics, context profiles, adjustable weights.
 6. **Selection** — Strict/Balanced/Conservative/Manual, explanations, overrides.

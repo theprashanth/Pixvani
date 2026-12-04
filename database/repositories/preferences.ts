@@ -9,7 +9,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   defaultSelectionMode: 'strict',
   defaultSourceFolder: null,
   defaultDestinationFolder: null,
-  sidebarCollapsed: false
+  sidebarCollapsed: false,
+  similaritySensitivity: 'balanced'
 }
 
 export function getPreferences(db: Db): AppPreferences {

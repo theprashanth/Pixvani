@@ -25,7 +25,8 @@ export const preferencesPatch = z.object({
   defaultSelectionMode: selectionMode,
   defaultSourceFolder: absPath.nullable(),
   defaultDestinationFolder: absPath.nullable(),
-  sidebarCollapsed: z.boolean()
+  sidebarCollapsed: z.boolean(),
+  similaritySensitivity: z.enum(['conservative', 'balanced', 'aggressive'])
 }).partial().strict()
 
 export const pickFolderOpts = z.object({ title: z.string().max(200), createDirectory: z.boolean().optional(), defaultPath: absPath.optional() })

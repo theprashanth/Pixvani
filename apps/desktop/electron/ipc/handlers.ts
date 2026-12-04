@@ -19,6 +19,7 @@ import type { EngineManager } from '../services/engine'
 import type { ProcessingManager } from '../services/processing'
 import { clearThumbnails, listImages, scanSummary } from '../../../../database/repositories/images'
 import { listJobEvents } from '../../../../database/repositories/jobs'
+import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, removeFromGroup, resetGroup, setRepresentative, uniqueCount } from '../../../../database/repositories/groups'
 import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
 
@@ -196,6 +197,34 @@ export function registerHandlers(ctx: HandlerContext) {
       status: z.enum(['pending', 'done', 'failed', 'unsupported', 'missing']).optional()
     }).parse(opts)
     return listImages(db, v.id.parse(id), o)
+  })
+
+  const dupSummary = (pid: number) => {
+    const s = scanSummary(db, pid)
+    return { ...groupCounts(db, pid), unique: uniqueCount(db, pid), fingerprinted: s.fingerprinted, fingerprintPending: Math.max(0, s.done - s.fingerprinted) }
+  }
+  const editable = (gid: unknown) => {
+    const g = getGroup(db, v.id.parse(gid))
+    if (!g) throw new Error('Group not found')
+    if (proc.active()?.projectId === g.projectId) throw new Error('Wait for processing to finish before editing groups.')
+    return g
+  }
+  const fresh = (gid: number) => getGroup(db, gid)!
+  handle(IPC.groupsSummary, (id: unknown) => dupSummary(v.id.parse(id)))
+  handle(IPC.groupsList, (id: unknown, opts: unknown) => {
+    const o = z.object({ kind: z.enum(['exact', 'identical', 'similar', 'review']).optional(), offset: z.number().int().min(0), limit: z.number().int().min(1).max(200) }).parse(opts)
+    return listGroups(db, v.id.parse(id), o)
+  })
+  handle(IPC.groupsSetRep, (gid: unknown, iid: unknown) => { const g = editable(gid); setRepresentative(db, g.id, v.id.parse(iid)); return fresh(g.id) })
+  handle(IPC.groupsConfirm, (gid: unknown) => { const g = editable(gid); confirmGroup(db, g.id); return fresh(g.id) })
+  handle(IPC.groupsDismiss, (gid: unknown, d: unknown) => { const g = editable(gid); dismissGroup(db, g.id, z.boolean().parse(d)); return fresh(g.id) })
+  handle(IPC.groupsRemoveMember, (gid: unknown, iid: unknown) => { const g = editable(gid); removeFromGroup(db, g.id, v.id.parse(iid)); return fresh(g.id) })
+  handle(IPC.groupsReset, (gid: unknown) => { const g = editable(gid); resetGroup(db, g.id); return true as const })
+  handle(IPC.groupsRegroup, (id: unknown) => {
+    const pid = v.id.parse(id)
+    if (proc.active()) throw new Error('Wait for processing to finish first.')
+    proc.group(pid)
+    return dupSummary(pid)
   })
 
   const cacheInfo = async () => {

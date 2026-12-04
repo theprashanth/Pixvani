@@ -11,11 +11,14 @@ import {
 } from '../../../../database/repositories/images'
 import { addJobEvent, createJob, latestJob, updateJob } from '../../../../database/repositories/jobs'
 import { walkPhotos } from './folderScan'
+import { findDuplicateGroups } from '../analysis/duplicates'
+import { groupCounts, loadDupItems, replaceAutoGroups } from '../../../../database/repositories/groups'
+import { getPreferences } from '../../../../database/repositories/preferences'
 
 /** Minimal engine surface used here (lets tests substitute a fake). */
 export interface EngineLike { request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown> }
 
-interface Checkpoint { stage: 'discovery' | 'metadata'; run: number }
+interface Checkpoint { stage: 'discovery' | 'metadata' | 'fingerprints' | 'grouping'; run: number }
 
 const BATCH = 24
 const DISCOVERY_FLUSH = 400
@@ -62,7 +65,12 @@ export class ProcessingManager extends EventEmitter {
     const prev = latestJob(this.db, projectId)
     const resumable = prev && (prev.status === 'paused') && prev.checkpoint_json
     let cp: Checkpoint = resumable ? JSON.parse(prev.checkpoint_json!) : { stage: 'discovery', run: Date.now() }
+    if (!resumable && !opts.retryFailed && prev?.status === 'done') {
+      // A completed project being rescanned starts from discovery to pick up added/changed/removed files.
+      cp = { stage: 'discovery', run: Date.now() }
+    }
     if (opts.retryFailed) {
+      this.db.prepare("UPDATE images SET hash_status = 'pending' WHERE project_id = ? AND hash_status = 'failed'").run(projectId)
       const n = resetFailed(this.db, projectId)
       this.log(projectId, 'info', `Retrying ${n} photo(s) that previously failed.`)
       cp = { stage: 'metadata', run: cp.run }
@@ -141,12 +149,23 @@ export class ProcessingManager extends EventEmitter {
         cp = { stage: 'metadata', run: cp.run }
         updateJob(this.db, c.jobId, { stage: 'metadata', checkpoint: cp, elapsedMs: elapsed() })
       }
-      await this.extractMetadata(project, elapsed)
-      setCoverIfMissing(this.db, project.id)
+      if (cp.stage === 'metadata') {
+        await this.extractMetadata(project, elapsed)
+        setCoverIfMissing(this.db, project.id)
+        cp = { stage: 'fingerprints', run: cp.run }
+        updateJob(this.db, c.jobId, { stage: 'fingerprints', checkpoint: cp, elapsedMs: elapsed() })
+      }
+      if (cp.stage === 'fingerprints') {
+        await this.fingerprint(project, elapsed)
+        cp = { stage: 'grouping', run: cp.run }
+        updateJob(this.db, c.jobId, { stage: 'grouping', checkpoint: cp, elapsedMs: elapsed() })
+      }
+      this.checkStop()
+      this.group(project.id)
       updateJob(this.db, c.jobId, { status: 'done', elapsedMs: elapsed() })
-      setProjectStatus(this.db, project.id, 'not_started')
+      setProjectStatus(this.db, project.id, 'in_review')
       const failed = c.progress.failed
-      this.log(project.id, failed ? 'warning' : 'success', `Scan complete: ${c.progress.processed.toLocaleString('en-IN')} photos processed${failed ? `, ${failed} could not be read` : ''}.`)
+      this.log(project.id, failed ? 'warning' : 'success', `Duplicate analysis complete${failed ? ` (${failed} photo(s) in the last stage could not be read)` : ''}. Review the results in Selections.`)
       this.emitProgress({ stage: 'done', state: 'done', elapsedMs: elapsed(), etaMs: null, currentFile: null })
       this.emit('finished', project.id, 'done')
     } catch (e) {
@@ -275,4 +294,61 @@ export class ProcessingManager extends EventEmitter {
       })
     }
   }
+
+  /** Stage 3 inputs: perceptual hashes for every photo, SHA-256 only where file sizes collide. */
+  private async fingerprint(project: Project, elapsed: () => number) {
+    const c = this.current!
+    const pending = (this.db.prepare("SELECT COUNT(*) n FROM images WHERE project_id = ? AND meta_status = 'done' AND hash_status = 'pending'").get(project.id) as { n: number }).n
+    this.emitProgress({ stage: 'fingerprints', processed: 0, total: pending, failed: 0, ratePerSec: null, etaMs: null })
+    if (pending === 0) return
+    const collide = new Set((this.db.prepare("SELECT size_bytes s FROM images WHERE project_id = ? AND meta_status != 'missing' GROUP BY size_bytes HAVING COUNT(*) > 1").all(project.id) as { s: number }[]).map((r) => r.s))
+    this.log(project.id, 'info', `Fingerprinting ${pending.toLocaleString('en-IN')} photo(s) for duplicate detection (${collide.size.toLocaleString('en-IN')} file size(s) shared by several files will be byte-compared)…`)
+    const save = this.db.prepare("UPDATE images SET hash_status = 'done', phash = ?, dhash = ?, pixel_sig = ?, sha256 = COALESCE(?, sha256) WHERE id = ?")
+    const fail = this.db.prepare("UPDATE images SET hash_status = 'failed' WHERE id = ?")
+    let processed = 0
+    let failed = 0
+    let lastId = 0
+    const t0 = Date.now()
+    for (;;) {
+      this.checkStop()
+      const batch = this.db.prepare(`SELECT id, abs_path, thumb_path, size_bytes FROM images WHERE project_id = ? AND meta_status = 'done' AND hash_status = 'pending' AND id > ? ORDER BY id LIMIT 48`)
+        .all(project.id, lastId) as { id: number; abs_path: string; thumb_path: string; size_bytes: number }[]
+      if (batch.length === 0) break
+      lastId = batch[batch.length - 1].id
+      let res: { results: { id: number; ok: boolean; sha256?: string; phash?: string; dhash?: string; sig?: string; missing?: boolean; error?: string }[] }
+      try {
+        res = await this.engine.request('hash_images', { items: batch.map((b) => ({ id: b.id, path: b.abs_path, thumb_path: b.thumb_path, want_sha: collide.has(b.size_bytes) })), workers: this.workers }, 300000) as typeof res
+      } catch (e) { throw new Error(`AI engine error: ${(e as Error).message}`) }
+      if (res.results.every((r) => r.missing)) {
+        try { await access(project.sources[0].path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
+      }
+      this.db.exec('BEGIN')
+      try {
+        for (const r of res.results) {
+          if (r.ok) save.run(r.phash!, r.dhash!, Buffer.from(r.sig!, 'base64'), r.sha256 ?? null, r.id)
+          else { fail.run(r.id); failed++ }
+        }
+        this.db.exec('COMMIT')
+      } catch (e) { this.db.exec('ROLLBACK'); throw e }
+      for (const r of res.results.filter((x) => !x.ok).slice(0, 2)) this.log(project.id, 'warning', `Fingerprint failed for photo #${r.id}: ${r.error}`)
+      processed += batch.length
+      const rate = processed / Math.max(0.001, (Date.now() - t0) / 1000)
+      updateJob(this.db, c.jobId, { processed, failed, elapsedMs: elapsed() })
+      this.emitProgress({ processed, failed, ratePerSec: rate, elapsedMs: elapsed(), etaMs: processed >= 144 ? ((pending - processed) / rate) * 1000 : null, currentImageId: batch[batch.length - 1].id, currentFile: null })
+    }
+  }
+
+  /** Groups exact duplicates, visually identical copies and repeated shots. User-edited groups are preserved. */
+  group(projectId: number): void {
+    const sensitivity = getPreferences(this.db).similaritySensitivity
+    if (this.current?.projectId === projectId) this.emitProgress({ stage: 'grouping', processed: 0, total: null, etaMs: null, ratePerSec: null })
+    const t = Date.now()
+    const items = loadDupItems(this.db, projectId)
+    const groups = findDuplicateGroups(items, sensitivity)
+    replaceAutoGroups(this.db, projectId, groups)
+    const n = groupCounts(this.db, projectId)
+    this.log(projectId, 'success', `Grouping (${sensitivity}) found ${n.exact.groups} exact-duplicate, ${n.identical.groups} visually-identical and ${n.similar.groups} similar-shot group(s); ${n.needsReview} need review. (${items.length.toLocaleString('en-IN')} photos, ${Date.now() - t} ms)`)
+    if (this.current?.projectId === projectId) this.emitProgress({ processed: items.length, total: items.length })
+  }
 }
+

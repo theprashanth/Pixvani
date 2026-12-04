@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0 — 2026-12-04
+- Phase 3: SHA-256 / perceptual fingerprints, exact / visually-identical / similar-shot grouping with anti-chaining, locked manual decisions, Selections review workspace, sensitivity setting.
+
 ## 0.2.0 — 2026-12-04
 - Phase 2: photo discovery, EXIF metadata, thumbnail cache, resumable scan jobs, crash recovery, drive-disconnect handling, AI Processing workspace, RAW/HEIC decoding.
 
