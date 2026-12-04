@@ -36,7 +36,8 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
 - **Phase 6 (selection) is done:** `analysis/selection.ts` (pure, `tests/selection.test.ts`), `database/repositories/selection.ts`, migration 009, `selection.*` IPC, Selection card + Keep/Leave out in Selections. Numbers and the keep-both finding: AI_MODELS.md. Open: export of the kept list (Phase 8), keyboard review (Phase 7).
 - **Phase 7 (review workspace) is done:** Selections → All photos (`components/ReviewGrid.tsx`), migration 010 favourites, original previews via `pixvani-media://orig/<id>`.
 - **Phase 8 (export & reports) is done:** `services/export.ts`, `services/reports.ts`, `pages/Exports.tsx`, migration 011. RAW files follow their JPEG twin in selection (fix).
-- **Next: Phase 9 (optimisation & reliability):** ANN search, memory limits, disconnect recovery, benchmarks. Open items: XMP sidecars on export; the Groups details panel only at ≥ 1536 px.
+- **Phase 9 done:** `npm run bench`, faster person clustering (same results), multi-source disconnect fix. See PROGRESS.md.
+- **Next: Phase 10 (production):** accessibility, security review, licence review, packaging (arm64), docs. Open items: XMP sidecars on export; the Groups details panel only at ≥ 1536 px.
 - **Phase 6 rules (kept for reference):**
   - Pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept.
   - Use the score to rank and break ties; **never drop a photo on score alone**. A blink only lowers rank.

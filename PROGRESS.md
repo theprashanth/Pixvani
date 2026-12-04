@@ -147,5 +147,26 @@
 
 **Next:** Phase 9 — optimisation & reliability.
 
+## Phase 9 — Optimisation & reliability (2026-12-04) ✅
+**Benchmark** (`npm run bench`, Apple silicon, synthetic wedding data: bursts of 1–8 shots, ~6 faces per photo, one new guest per 8 photos):
+
+| Photos | Faces | Grouping | Person clustering (before → after) | Moments | Heap |
+|---|---|---|---|---|---|
+| 1,500 | 8.5k | 52 ms | 262 → 140 ms | 11 ms | < 40 MB |
+| 10,000 | 57k | 0.3 s | 11.7 → 5.1 s | 60 ms | < 140 MB |
+| 30,000 | 174k | 1.2 s | ≈ 110 → 47 s | 0.18 s | < 290 MB |
+
+Real project 10160220 (1,456 photos, 19,143 faces, 251 person clusters): grouping 0.3 s, clustering 0.15 s, selection 0.08 s. For comparison the per-photo engine stages are faces 627 ms, quality ≈ 380 ms, metadata 88 ms, fingerprints 9 ms, so a 30k-photo project spends hours in the engine and under a minute in these steps.
+
+**Decisions**
+- No ANN index. Grouping already looks only at time-window neighbours and multi-index hash candidates (near-linear). Person clustering is O(faces × people) and is the only super-linear step; at the clustering threshold (cosine 0.4) LSH needs ~100 tables for 90 % recall, and it would change results. The exact scan was made 2.3× faster instead, with identical output on both real projects.
+- Memory: these steps peak under 300 MB heap at 30k photos; engine batches are already bounded. No extra limits needed.
+
+**Reliability fix:** with several sources, a batch with missing files now checks every source; any unreachable one pauses the run as "disconnected" (progress kept) instead of marking those photos failed. Before, only the first source was checked.
+
+**Tests executed:** `npm test` 87/87, including a new real-engine test that unplugs the second of two sources mid-run (it fails on the old code: the run finished and card 2's photos were marked failed). Typecheck clean.
+
+**Next:** Phase 10 — production.
+
 ## Moments layer (done)
 Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.

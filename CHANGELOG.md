@@ -61,3 +61,8 @@
 - Resumable: per-photo progress (migration 011). Pause, cancel, recovery after a crash, and disconnect detection for both source and destination. Failed photos are retried on resume. One export runs at a time.
 - Reports `Pixvani report.html` and `Pixvani report.csv` list every photo with its decision, reason, group, score, export result and SHA-256. Spreadsheet formulas in the CSV are neutralised.
 - Fix (Phase 6): a RAW file now follows its JPEG twin's decision. RAWs with a JPEG twin are never grouped, so every one had been kept as "unique" (48 of 118 pairs in 10060220 were kept against a left-out JPEG). The user's own choice for the RAW still wins.
+
+### Phase 9: optimisation & reliability
+- `npm run bench` (`scripts/benchmark.mjs`): times grouping, person clustering and moments on wedding-like synthetic projects (1.5k / 10k / 30k photos) and, given a user-data folder, on a real processed project.
+- Person clustering 2.3× faster (contiguous centroid matrix, unrolled dot product); identical clusters on both real projects (0 of 21,953 faces differ).
+- Fix: a project with several sources now pauses as "disconnected" when any source drive goes away mid-batch. Before, only the first source was checked, so photos of an unplugged second card were marked failed and the run finished.

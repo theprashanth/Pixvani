@@ -156,6 +156,30 @@ describe('processing pipeline (real engine)', () => {
     expect(scanSummary(db, p.id)).toMatchObject({ done: 150, missing: 0 })
   }, 120000)
 
+  it('Phase 9: pauses when the second of two sources disappears, without marking its photos failed', async () => {
+    const src2 = path.join(tmp, 'card2')
+    makePhotos(src2, 40, 'CARD2')
+    const db = openDatabase(':memory:')
+    const p = createProject(db, {
+      name: 'Two cards', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: src, recursive: true }, { path: src2, recursive: true }],
+      destinationPath: dest, selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES }
+    })
+    const pm = new ProcessingManager(db, engine, thumbs)
+    const stopped = waitFor(pm, ['disconnected', 'done', 'failed'])
+    // Unplug card 2 as soon as metadata starts; no connection poll: the batch-level check alone must notice.
+    pm.on('progress', (x) => { if (x.stage === 'metadata' && existsSync(src2)) renameSync(src2, src2 + '_gone') })
+    await pm.start(p.id)
+    const r = await stopped
+    pm.removeAllListeners('progress')
+    expect(r.state).toBe('disconnected')
+    expect((db.prepare("SELECT COUNT(*) n FROM images WHERE project_id = ? AND meta_status = 'failed' AND filename LIKE 'CARD2%'").get(p.id) as { n: number }).n).toBe(0)
+    renameSync(src2 + '_gone', src2)
+    const done = waitFor(pm, ['done', 'failed'])
+    await pm.start(p.id)
+    expect((await done).state).toBe('done')
+    expect(scanSummary(db, p.id)).toMatchObject({ done: 190, missing: 0 })
+  }, 120000)
+
   it('rescan detects changed and removed files', async () => {
     const db = openDatabase(':memory:')
     const p = newProject(db)

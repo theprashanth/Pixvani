@@ -111,6 +111,16 @@ export class ProcessingManager extends EventEmitter {
     }
   }
 
+  /**
+   * Called when a batch reports missing files: if any source folder is unreachable (a drive unplugged, a share gone)
+   * the run pauses as "disconnected" instead of marking those photos failed. Checks every source, not only the first.
+   */
+  private async assertSourcesReachable(project: { sources: { path: string }[] }): Promise<void> {
+    for (const s of project.sources) {
+      try { await access(s.path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
+    }
+  }
+
   private requestStop(projectId: number, reason: StopSignal['reason']) {
     if (!this.current || this.current.projectId !== projectId) throw new Error('This project is not processing.')
     this.current.stop = reason
@@ -279,10 +289,9 @@ export class ProcessingManager extends EventEmitter {
       }
       // A run of "missing" files usually means the drive went away mid-batch: stop without marking them.
       const missingNow = results.filter((r) => r.missing).length
-      if (missingNow === results.length) {
-        consecutiveMissing += missingNow
-        try { await access(project.sources[0].path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
-      } else consecutiveMissing = 0
+      if (missingNow) await this.assertSourcesReachable(project)
+      if (missingNow === results.length) consecutiveMissing += missingNow
+      else consecutiveMissing = 0
       if (consecutiveMissing > 200) throw new StopSignal('disconnected')
 
       applyMetadata(this.db, results, (id) => this.thumbPath(project.id, id))
@@ -335,9 +344,7 @@ export class ProcessingManager extends EventEmitter {
       try {
         res = await this.engine.request('hash_images', { items: batch.map((b) => ({ id: b.id, path: b.abs_path, thumb_path: b.thumb_path, want_sha: collide.has(b.size_bytes) })), workers: this.workers }, 300000) as typeof res
       } catch (e) { throw new Error(`AI engine error: ${(e as Error).message}`) }
-      if (res.results.every((r) => r.missing)) {
-        try { await access(project.sources[0].path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
-      }
+      if (res.results.some((r) => r.missing)) await this.assertSourcesReachable(project)
       this.db.exec('BEGIN')
       try {
         for (const r of res.results) {
@@ -386,9 +393,7 @@ export class ProcessingManager extends EventEmitter {
           this.log(project.id, 'warning', 'AI models are not installed, so face-aware grouping was skipped. Install them in Settings → AI Engine and process again.')
           return
         }
-        if (res.results.every((r) => r.missing)) {
-          try { await access(project.sources[0].path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
-        }
+        if (res.results.some((r) => r.missing)) await this.assertSourcesReachable(project)
         const saved = saveFaceResults(this.db, project.id, res.results)
         failed += saved.failed
         faces += res.results.reduce((n, r) => n + (r.faces?.length ?? 0), 0)
@@ -428,9 +433,7 @@ export class ProcessingManager extends EventEmitter {
         this.log(project.id, 'warning', 'The eye-state model is not installed, so quality analysis was skipped. Install AI models in Settings → AI Engine and process again.')
         return
       }
-      if (res.results.every((r) => r.missing)) {
-        try { await access(project.sources[0].path, constants.R_OK) } catch { throw new StopSignal('disconnected') }
-      }
+      if (res.results.some((r) => r.missing)) await this.assertSourcesReachable(project)
       failed += saveQualityResults(this.db, project.id, res.results).failed
       for (const r of res.results.filter((x) => !x.ok).slice(0, 2)) this.log(project.id, 'warning', `Quality analysis failed for photo #${r.id}: ${r.error}`)
       processed += batch.length
