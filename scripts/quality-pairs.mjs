@@ -3,7 +3,7 @@
  *
  *   node scripts/quality-pairs.mjs export <userData> <out.html> [count=60]
  *     Writes a self-contained labelling page (thumbnails embedded). Keep it out of the repo: it contains photos.
- *     Keys: 1 = left better, 2 = right better, 0 = same, ← undo. "Download labels" saves labels.json.
+ *     Keys: 1 = left better, 2 = right better, 0 = same, 3 = keep both (each is worth keeping), ← undo. "Download labels" saves labels.json.
  *   node scripts/quality-pairs.mjs score <userData> <labels.json> [weights-json]
  *     Re-scores with the current quality.ts (and optional weights) and reports agreement with the labels.
  *
@@ -75,11 +75,14 @@ if (cmd === 'export') {
   const weights = extra ? { ...DEFAULT_WEIGHTS, ...JSON.parse(extra) } : DEFAULT_WEIGHTS
   const byId = new Map(scoredGroups(weights).map((g) => [g.id, g.scores]))
   let agree = 0, disagree = 0, ties = 0, scorerTie = 0
+  const both = []
   const byProfile = {}, misses = []
   for (const l of labels) {
     const s = byId.get(l.group); const a = s?.get(l.a), b = s?.get(l.b)
     if (!a || !b) continue
     if (l.pick === 0) { ties++; continue }
+    // "Keep both" is not a quality judgement: the pair differs in something worth keeping (expression, gesture, people).
+    if (l.pick === 3) { both.push({ ...l, gap: Math.abs(a.score - b.score) }); continue }
     const want = l.pick === 1 ? 1 : -1, got = Math.sign(a.score - b.score)
     const pr = (byProfile[a.profile] ??= { agree: 0, n: 0 }); pr.n++
     if (got === 0) { scorerTie++; continue }
@@ -89,6 +92,7 @@ if (cmd === 'export') {
   console.log(`Weights: ${JSON.stringify(weights)}`)
   console.log(`Agreement: ${agree}/${n} = ${n ? ((100 * agree) / n).toFixed(0) : '–'}% (user "same": ${ties}, scorer tie on a user preference: ${scorerTie})`)
   for (const [k, v] of Object.entries(byProfile)) console.log(`  ${k}: ${v.agree}/${v.n}`)
+  console.log(`Keep both: ${both.length}${both.length ? ` (groups ${[...new Set(both.map((b) => b.group))].join(', ')}; score gaps ${both.map((b) => b.gap).join(', ')})` : ''}`)
   console.log('Disagreements (user preferred the lower score):')
   for (const m of misses) {
     const [win, lose] = m.pick === 1 ? [[m.a, m.sa, m.ra], [m.b, m.sb, m.rb]] : [[m.b, m.sb, m.rb], [m.a, m.sa, m.ra]]
@@ -103,10 +107,10 @@ body{margin:0;font:15px system-ui;background:#111;color:#eee;display:flex;flex-d
 header{padding:10px 16px;display:flex;gap:16px;align-items:center}main{flex:1;display:flex;gap:8px;padding:0 8px;min-height:0}
 figure{flex:1;margin:0;display:flex;flex-direction:column;align-items:center;min-height:0;cursor:pointer}figure img{max-width:100%;max-height:calc(100% - 170px);object-fit:contain;min-height:0}
 figcaption{padding:6px;color:#aaa}.faces{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;padding:4px}.faces canvas{height:150px;border-radius:4px;background:#222}footer{padding:10px 16px;display:flex;gap:8px;justify-content:center}button{font:inherit;padding:6px 14px}
-</style></head><body><header><b>Which photo would you keep?</b><span id="n"></span><span style="color:#888">1 = left · 2 = right · 0 = same · ← undo</span>
+</style></head><body><header><b>Which photo would you keep?</b><span id="n"></span><span style="color:#888">1 = left · 2 = right · 0 = same · 3 = keep both · ← undo</span>
 <button id="dl" style="margin-left:auto">Download labels</button></header>
 <main><figure id="L"><img id="ia"><div class="faces" id="xa"></div><figcaption>1 · left</figcaption></figure><figure id="R"><img id="ib"><div class="faces" id="xb"></div><figcaption>2 · right</figcaption></figure></main>
-<footer><button data-p="1">Left better</button><button data-p="0">Same / can't tell</button><button data-p="2">Right better</button></footer>
+<footer><button data-p="1">Left better</button><button data-p="0">Same / can't tell</button><button data-p="3">Keep both</button><button data-p="2">Right better</button></footer>
 <script>
 const D=${JSON.stringify(data)};const K='qp-faces';let L=[];try{L=JSON.parse(localStorage.getItem(K)||'[]')}catch{}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(L))}catch{}}
@@ -117,7 +121,7 @@ function load(img,box,thumb,full,faces){img.src=thumb;box.innerHTML='';if(!full)
 function show(){const i=L.length;n.textContent=i<D.length?(i+1)+' / '+D.length:'Done: '+D.length+' labelled — download the labels';
  const d=D[i];if(!d){ia.src=ib.src='';xa.innerHTML=xb.innerHTML='';return}load(ia,xa,d.ta,d.fa,d.ca);load(ib,xb,d.tb,d.fb,d.cb)}
 function pick(p){if(L.length>=D.length)return;const d=D[L.length];L.push({group:d.group,a:d.a,b:d.b,pick:p});save();show()}
-document.onkeydown=e=>{if(e.key==='1')pick(1);else if(e.key==='2')pick(2);else if(e.key==='0')pick(0);else if(e.key==='ArrowLeft'){L.pop();save();show()}}
+document.onkeydown=e=>{if(e.key==='1')pick(1);else if(e.key==='2')pick(2);else if(e.key==='0')pick(0);else if(e.key==='3')pick(3);else if(e.key==='ArrowLeft'){L.pop();save();show()}}
 L_=document.getElementById('L');L_.onclick=()=>pick(1);document.getElementById('R').onclick=()=>pick(2)
 document.querySelectorAll('footer button').forEach(b=>b.onclick=()=>pick(+b.dataset.p))
 dl.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(L,null,1)],{type:'application/json'}));a.download='labels-faces.json';a.click()}
