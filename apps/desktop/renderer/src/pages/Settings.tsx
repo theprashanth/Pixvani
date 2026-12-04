@@ -8,6 +8,11 @@ import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
 
+/** A weight as a share of all weights (display only; scoring uses the multipliers). Rounded shares may not sum to exactly 100. */
+const weightShare = (w: QualityWeights, k: keyof QualityWeights) => {
+  const total = (Object.keys(w) as (keyof QualityWeights)[]).reduce((t, key) => t + w[key], 0)
+  return total > 0 ? Math.round((100 * w[k]) / total) : 0
+}
 const WEIGHT_LABELS: Record<keyof QualityWeights, string> = { eyes: 'Eyes open', faceSharpness: 'Face sharpness', sharpness: 'Overall sharpness', exposure: 'Exposure', noise: 'Noise', pose: 'Facing the camera', expression: 'Smiles' }
 
 function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
@@ -134,7 +139,7 @@ export function Settings() {
               )}
             </div>
           </Row>
-          <Row label="Quality weights" hint="How much each measured aspect counts when shots of the same people and moment are compared. A photo is never dropped for one aspect.">
+          <Row label="Quality weights" hint="Share of each measured aspect when shots of the same people and moment are compared. Only differences between those shots count, so a share is how much an aspect matters, not a fixed part of the score. A photo is never dropped for one aspect.">
             <div className="space-y-2">
               <div className="flex gap-2">
                 {(Object.keys(WEIGHT_PRESETS) as (keyof typeof WEIGHT_PRESETS)[]).map((k) => (
@@ -142,11 +147,11 @@ export function Settings() {
                 ))}
               </div>
               {prefs && (Object.keys(WEIGHT_LABELS) as (keyof QualityWeights)[]).map((k) => (
-                <label key={k} className="grid grid-cols-[150px_1fr_36px] items-center gap-3 text-[13px]">
+                <label key={k} className="grid grid-cols-[150px_1fr_44px] items-center gap-3 text-[13px]">
                   <span className="text-fg-2">{WEIGHT_LABELS[k]}</span>
                   <input type="range" min={0} max={3} step={0.1} value={prefs.qualityWeights[k]} aria-label={WEIGHT_LABELS[k]}
                     onChange={(e) => void updatePrefs({ qualityWeights: { ...prefs.qualityWeights, [k]: Number(e.target.value) } })} />
-                  <span className="font-medium text-right">{prefs.qualityWeights[k].toFixed(1)}</span>
+                  <span className="font-medium text-right" title={`Multiplier ${prefs.qualityWeights[k].toFixed(1)}×`}>{weightShare(prefs.qualityWeights, k)}%</span>
                 </label>
               ))}
             </div>
