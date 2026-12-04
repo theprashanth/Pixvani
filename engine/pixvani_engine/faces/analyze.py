@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from pixvani_engine import models
+from pixvani_engine import imageio_mac, models
 from pixvani_engine.scanner.metadata import RAW_EXT, _open_raw_preview
 
 ANALYSIS_SIDE = 1600
@@ -69,6 +69,9 @@ def _dino_session() -> Any:
 def load_oriented(path: str, max_side: int = ANALYSIS_SIDE) -> np.ndarray:
     """Read-only decode → orientation-corrected BGR array, long side ≤ max_side."""
     ext = os.path.splitext(path)[1].lower()
+    if ext in imageio_mac.HEIF_EXT:  # macOS ImageIO: already upright and downscaled
+        rgb = np.asarray(imageio_mac.decode(path, None if max_side >= 1_000_000 else max_side)[0])
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     if ext in RAW_EXT:
         img, _ = _open_raw_preview(path)
     else:

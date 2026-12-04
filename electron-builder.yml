@@ -1,0 +1,47 @@
+# Packaged Pixvani for macOS arm64. Build: npm run package (needs scripts/build-engine-runtime.sh first).
+appId: com.pixvani.app
+productName: Pixvani
+copyright: Copyright © 2026 Pixvani
+directories:
+  output: release
+  buildResources: build-config
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+asar: true
+# The engine runs outside app.asar: its Python package, worker, model registry and the bundled runtime.
+extraResources:
+  - from: engine/pixvani_engine
+    to: engine/pixvani_engine
+    filter: ["**/*", "!**/__pycache__/**", "!**/*.pyc"]
+  - from: engine/workers
+    to: engine/workers
+  - from: engine/models.json
+    to: engine/models.json
+  - from: build/engine-runtime/python
+    to: engine/python
+  - from: build/notices/THIRD_PARTY_NOTICES.txt
+    to: THIRD_PARTY_NOTICES.txt
+  - from: docs/LICENCES.md
+    to: LICENCES.md
+afterPack: build-config/after-pack.cjs
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  category: public.app-category.photography
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build-config/entitlements.mac.plist
+  entitlementsInherit: build-config/entitlements.mac.plist
+  minimumSystemVersion: "13.0"
+  # Signing: set CSC_NAME (Developer ID Application) or CSC_LINK/CSC_KEY_PASSWORD in the environment.
+  # Notarisation: set APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER (or APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID).
+  notarize: false
+  extendInfo:
+    NSHumanReadableCopyright: Copyright © 2026 Pixvani
+dmg:
+  title: Pixvani

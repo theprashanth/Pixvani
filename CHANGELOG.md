@@ -66,3 +66,9 @@
 - `npm run bench` (`scripts/benchmark.mjs`): times grouping, person clustering and moments on wedding-like synthetic projects (1.5k / 10k / 30k photos) and, given a user-data folder, on a real processed project.
 - Person clustering 2.3× faster (contiguous centroid matrix, unrolled dot product); identical clusters on both real projects (0 of 21,953 faces differ).
 - Fix: a project with several sources now pauses as "disconnected" when any source drive goes away mid-batch. Before, only the first source was checked, so photos of an unplugged second card were marked failed and the run finished.
+
+### Phase 10: production
+- Licence review (docs/LICENCES.md): pillow-heif removed because libheif links the GPL x265 encoder. HEIC/HEIF is now decoded by macOS ImageIO through ctypes (`imageio_mac.py`), already upright, with EXIF date, camera and orientation.
+- Security review (docs/SECURITY_REVIEW.md): the media protocol's containment check now compares with the real root folder (it was a no-op).
+- Accessibility: `scripts/a11y-audit.mjs` checks every page in light and dark mode (unnamed controls, unlabelled fields, images without alt, mouse-only targets, WCAG AA text contrast): 132 issues → 0. Fields and switches named; project rows usable by keyboard; muted, status and dark-mode accent colours darkened or brightened to ≥ 4.5:1.
+- Packaging for macOS arm64: bundled relocatable Python engine runtime (`npm run engine:runtime`), `npm run package` → DMG and zip with hardened runtime, Electron fuses and third-party notices. Signed locally only.

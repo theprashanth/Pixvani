@@ -15,9 +15,17 @@ interface HealthData {
   required_models: { id: string; installed: boolean }[]
 }
 
+/** The user's own Python settings must not change which code the engine loads. */
+function cleanEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  for (const k of ['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONUSERBASE', 'PYTHONINSPECT']) delete env[k]
+  return env
+}
+
 export function resolvePython(appRoot: string): string | null {
   const candidates = [
     process.env.PIXVANI_PYTHON,
+    path.join(appRoot, 'engine', 'python', 'bin', 'python3'), // packaged app: bundled runtime (scripts/build-engine-runtime.sh)
     path.join(appRoot, 'engine', '.venv', 'bin', 'python'),
     path.join(appRoot, 'engine', '.venv', 'Scripts', 'python.exe')
   ].filter(Boolean) as string[]
@@ -58,7 +66,7 @@ export class EngineManager extends EventEmitter {
       this.setStatus(this.make('error', 'Engine worker files are missing from this installation.'))
       return this.status
     }
-    const proc = spawn(python, ['-u', worker], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...(this.modelsDir ? { PIXVANI_MODELS_DIR: this.modelsDir } : {}) } })
+    const proc = spawn(python, ['-u', worker], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...cleanEnv(), PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1', ...(this.modelsDir ? { PIXVANI_MODELS_DIR: this.modelsDir } : {}) } })
     this.proc = proc
     createInterface({ input: proc.stdout }).on('line', (line) => this.onLine(line))
     let stderrTail = ''

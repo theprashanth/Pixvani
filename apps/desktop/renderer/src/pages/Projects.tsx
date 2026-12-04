@@ -4,6 +4,7 @@ import { SELECTION_MODES } from '@shared/constants'
 import type { Project } from '@shared/types'
 import { Header } from '../components/Header'
 import { Button, Card, EmptyState, StatusBadge } from '../components/ui'
+import { rowKeys } from '../lib/a11y'
 import { ProjectActionsMenu } from '../components/ProjectActions'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -35,7 +36,8 @@ export function Projects() {
           <Card className="p-2">
             <ul>
               {list.map((p) => (
-                <li key={p.id} onClick={() => setSelected(p.id)} className={cx('flex items-center gap-4 p-3 rounded-xl cursor-pointer', current?.id === p.id ? 'bg-primary-soft' : 'hover:bg-bg')}>
+                <li key={p.id} onClick={() => setSelected(p.id)} {...rowKeys(() => setSelected(p.id))} aria-current={current?.id === p.id ? 'true' : undefined} aria-label={p.name}
+                  className={cx('flex items-center gap-4 p-3 rounded-xl cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary', current?.id === p.id ? 'bg-primary-soft' : 'hover:bg-bg')}>
                   <div className="w-[84px] h-[52px] rounded-thumb bg-primary-soft text-primary/60 flex items-center justify-center shrink-0 border border-line overflow-hidden">
                     {p.coverImageId ? <img src={thumbUrl(p.id, p.coverImageId)} alt="" className="size-full object-cover" /> : <ImageIcon className="size-5" />}</div>
                   <div className="flex-1 min-w-0">

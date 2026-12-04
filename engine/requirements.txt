@@ -3,6 +3,5 @@ numpy>=2.0          # BSD-3-Clause
 pillow>=11.0        # MIT-CMU (HPND)
 opencv-python-headless>=4.10  # Apache-2.0
 rawpy>=0.24         # MIT wrapper; bundles LibRaw (LGPL-2.1 / CDDL-1.0) — RAW previews
-pillow-heif>=0.20   # BSD-3 wrapper; bundles libheif (LGPL-3.0) — HEIC/HEIF
 onnxruntime>=1.20  # MIT — runs DINOv2 (CPU provider; CoreML measured slower, see AI_MODELS.md)
 mediapipe>=0.10.20  # Apache-2.0 — Face Landmarker blendshapes for eye state (Phase 5)

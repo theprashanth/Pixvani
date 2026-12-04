@@ -59,7 +59,7 @@ export function Exports() {
         <div className="flex flex-col gap-4">
           <Card className="p-5" data-testid="export-plan">
             <div className="flex items-center gap-3 mb-4">
-              <select className="h-10 px-2 rounded-btn border border-line bg-card text-[14px] font-semibold" value={projectId} onChange={(e) => setProjectId(Number(e.target.value))}>
+              <select aria-label="Project" className="h-10 px-2 rounded-btn border border-line bg-card text-[14px] font-semibold" value={projectId} onChange={(e) => setProjectId(Number(e.target.value))}>
                 {reviewable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <span className="flex-1" />

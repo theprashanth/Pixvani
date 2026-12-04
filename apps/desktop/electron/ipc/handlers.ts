@@ -64,10 +64,16 @@ export function registerHandlers(ctx: HandlerContext) {
     })
   }
 
+  /** Best effort: a notification that can't be stored (e.g. while quitting) is logged, never fatal. */
   const notify = (level: AppNotification['level'], title: string, body: string | null = null) => {
-    const n = addNotification(db, level, title, body)
-    broadcast(IPC.notificationsNew, n)
-    return n
+    try {
+      const n = addNotification(db, level, title, body)
+      broadcast(IPC.notificationsNew, n)
+      return n
+    } catch (e) {
+      console.error(`Notification not stored (${title}):`, (e as Error).message)
+      return null
+    }
   }
 
   // Paths already stored in projects were authorised when the project was created.

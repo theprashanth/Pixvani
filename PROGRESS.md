@@ -168,5 +168,20 @@ Real project 10160220 (1,456 photos, 19,143 faces, 251 person clusters): groupin
 
 **Next:** Phase 10 — production.
 
+## Phase 10 — Production (2026-12-04) ✅
+**Done**
+- Licence review: docs/LICENCES.md. Blocker found and fixed: pillow-heif links libheif to libx265 (GPL-2.0). HEIC/HEIF now goes through macOS ImageIO (`engine/pixvani_engine/imageio_mac.py`, ctypes, no new package): thumbnails, face/quality loading, EXIF date/camera/orientation. pillow-heif was removed from requirements.
+- Security review: docs/SECURITY_REVIEW.md. Fixed the media protocol's no-op containment check. CSP was confirmed active on `file://`.
+- Accessibility: `scripts/a11y-audit.mjs` (every page, light + dark): 132 → 0 issues. Labels for fields and switches, keyboard-usable project rows (`lib/a11y.ts`), colour tokens meet WCAG AA.
+
+**Tests executed:** `npm test` 87/87; `npm run test:engine` 26/26 (new: HEIC metadata, upright thumbnail, analysis loader, missing file; sources unchanged). Typecheck clean.
+
+- Packaging (macOS arm64): `npm run engine:runtime` builds a relocatable CPython 3.13.18 (python-build-standalone, pinned URL + SHA-256) with the engine requirements, trimmed, and fails if a GPL x265 library appears. `npm run package` builds, writes `THIRD_PARTY_NOTICES.txt` (34 components, `scripts/gen-notices.mjs`) and runs electron-builder (`electron-builder.yml`): DMG + zip, hardened runtime, Electron fuses (no RunAsNode, NODE_OPTIONS or --inspect; only the integrity-checked app.asar). The engine and its Python live in `Contents/Resources/engine` and are found through `process.resourcesPath`; the user's PYTHONPATH/PYTHONHOME are ignored.
+- Signing: local only (Apple Development certificate from the keychain). No Developer ID or notarisation, by the owner's decision: the app runs only on the owner's Mac.
+
+**Packaged smoke test:** signature valid; fuses read back as set; the bundled engine reports Python 3.13.18, HEIC via ImageIO, RAW, ONNX, all four models; the app launched with a fresh profile, spawned the bundled engine and created its database; no errors. DMG 266 MB, zip 258 MB.
+
+**Not done:** app icon (Electron default); third-party notices are in the bundle but not yet linked from Help → About.
+
 ## Moments layer (done)
 Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.

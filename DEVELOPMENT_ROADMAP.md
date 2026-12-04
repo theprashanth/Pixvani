@@ -9,4 +9,4 @@
 7. ✅ (done 2026-12-04) **Review workspace** — virtualised grid, groups, compare, keyboard shortcuts, undo/redo.
 8. ✅ (done 2026-12-04) **Export & reports** — verified copies, collision handling, resumable, CSV/HTML.
 9. ✅ (done 2026-12-04) **Optimisation & reliability** — ANN search, memory limits, disconnect recovery, benchmarks.
-10. **Production** — accessibility, security review, licence review, packaging (arm64), docs.
+10. ✅ (done 2026-12-04) **Production** — accessibility, security review, licence review, packaging (arm64), docs.

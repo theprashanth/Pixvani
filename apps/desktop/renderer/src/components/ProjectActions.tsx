@@ -47,7 +47,7 @@ export function ProjectActionsMenu({ project, onChanged }: { project: Project; o
         <Button variant="secondary" onClick={() => setRenaming(false)}>Cancel</Button>
         <Button disabled={!name.trim()} onClick={() => void run(() => call(px.projects.rename(project.id, name)), 'Project renamed').then(() => setRenaming(false))}>Save</Button>
       </>}>
-        <input autoFocus className={inputCls} value={name} maxLength={120} onChange={(e) => setName(e.target.value)}
+        <input autoFocus aria-label="Project name" className={inputCls} value={name} maxLength={120} onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) void run(() => call(px.projects.rename(project.id, name)), 'Project renamed').then(() => setRenaming(false)) }} />
       </Modal>
       <ConfirmDialog open={removing} onClose={() => setRemoving(false)} danger confirmLabel="Remove Project" title={`Remove “${project.name}”?`}

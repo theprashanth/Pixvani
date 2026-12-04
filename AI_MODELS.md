@@ -1,6 +1,6 @@
 # AI Models & Licences
 
-Phases 1–2 use **no ML models**. Engine dependencies: NumPy (BSD-3), OpenCV (Apache-2.0), Pillow (MIT-CMU), rawpy (MIT; bundles LibRaw LGPL-2.1/CDDL-1.0), pillow-heif (BSD-3; bundles libheif LGPL-3.0). The LGPL components are dynamically linked and must stay replaceable in the packaged app (Phase 10 licence review).
+Phases 1–2 use **no ML models**. Engine dependencies: NumPy (BSD-3), OpenCV (Apache-2.0), Pillow (MIT-CMU), rawpy (MIT; bundles LibRaw LGPL-2.1/CDDL-1.0), pillow-heif was removed in Phase 10: its libheif links the GPL x265 encoder; HEIC/HEIF is decoded by macOS ImageIO instead. The LGPL components (FFmpeg in OpenCV) are dynamically linked and stay replaceable. Full review: docs/LICENCES.md.
 
 Candidates to evaluate before Phase 3/4 (licence must permit commercial use + redistribution, offline, arm64):
 

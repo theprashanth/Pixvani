@@ -68,7 +68,7 @@ export function Settings() {
       <div className="flex flex-col gap-6 max-w-[960px]">
         <Section title="General">
           <Row label="Studio name" hint="Shown in the header">
-            <input className={inputCls} value={studio} maxLength={60} onChange={(e) => setStudio(e.target.value)} onBlur={() => studio.trim() && studio !== prefs.studioName && void updatePrefs({ studioName: studio.trim() })} />
+            <input aria-label="Studio name" className={inputCls} value={studio} maxLength={60} onChange={(e) => setStudio(e.target.value)} onBlur={() => studio.trim() && studio !== prefs.studioName && void updatePrefs({ studioName: studio.trim() })} />
           </Row>
           <Row label="Theme">
             <div className="flex gap-2">
@@ -78,7 +78,7 @@ export function Settings() {
             </div>
           </Row>
           <Row label="Default selection mode">
-            <select className={inputCls} value={prefs.defaultSelectionMode} onChange={(e) => void updatePrefs({ defaultSelectionMode: e.target.value as typeof prefs.defaultSelectionMode })}>
+            <select aria-label="Default selection mode" className={inputCls} value={prefs.defaultSelectionMode} onChange={(e) => void updatePrefs({ defaultSelectionMode: e.target.value as typeof prefs.defaultSelectionMode })}>
               {SELECTION_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </Row>
@@ -186,7 +186,7 @@ export function Settings() {
         <Section title="About">
           <Row label="Pixvani"><span className="text-[13px]">Version {info?.version ?? '—'} — Your Moments. Your Choice.</span></Row>
           <Row label="Runtime"><span className="text-[13px] text-fg-2">Electron {info?.electron} · Node {info?.node} · SQLite {info?.sqlite} · {info?.platform}/{info?.arch}</span></Row>
-          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow, rawpy/LibRaw (LGPL/CDDL), pillow-heif/libheif (LGPL), ONNX Runtime (MIT). Models: YuNet (MIT), SFace (Apache-2.0), DINOv2 (Apache-2.0). See AI_MODELS.md.</span></Row>
+          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow, rawpy/LibRaw (CDDL), ONNX Runtime (MIT), MediaPipe (Apache-2.0); HEIC is decoded by macOS. Models: YuNet (MIT), SFace (Apache-2.0), DINOv2 (Apache-2.0), MediaPipe Face Landmarker (Apache-2.0). Full notices: docs/LICENCES.md.</span></Row>
         </Section>
       </div>
     </div>

@@ -23,6 +23,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { stan
 const DEV_URL = process.env.ELECTRON_RENDERER_URL
 // PIXVANI_APP_ROOT lets the UI capture script (scripts/capture-ui.mjs) run the built app from outside the project root.
 const appRoot = process.env.PIXVANI_APP_ROOT ?? app.getAppPath()
+/** The engine (Python package, worker, model registry, runtime) lives outside app.asar in a packaged app. */
+const engineRoot = app.isPackaged && !process.env.PIXVANI_APP_ROOT ? process.resourcesPath : appRoot
 
 let db: Db | null = null
 let engine: EngineManager | null = null
@@ -83,17 +85,17 @@ app.whenReady().then(async () => {
   protocol.handle(MEDIA_SCHEME, (req) => {
     const u = new URL(req.url)
     const parts = decodeURIComponent(u.pathname).split('/').filter(Boolean)
-    let file: string | null = null
-    if (u.host === 'local' && parts.length === 1) file = path.join(mediaDir, path.basename(parts[0]))
-    if (u.host === 'thumb' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+\.jpg$/.test(parts[1])) file = path.join(thumbsDir, parts[0], parts[1])
+    let file: string | null = null, root = ''
+    if (u.host === 'local' && parts.length === 1) { root = mediaDir; file = path.join(mediaDir, path.basename(parts[0])) }
+    if (u.host === 'thumb' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+\.jpg$/.test(parts[1])) { root = thumbsDir; file = path.join(thumbsDir, parts[0], parts[1]) }
     // Review preview: the original of a photo known to the database, only types the browser can show. Read-only.
     if (u.host === 'orig' && parts.length === 1 && /^\d+$/.test(parts[0])) {
       const r = db!.prepare('SELECT abs_path p FROM images WHERE id = ?').get(Number(parts[0])) as { p: string } | undefined
       if (!r || !/\.(jpe?g|png|webp)$/i.test(r.p)) return new Response('Not found', { status: 404 })
       return net.fetch(pathToFileURL(r.p).toString())
     }
-    if (u.host === 'ref' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^[\d-]+\.jpg$/.test(parts[1])) file = path.join(refsDir, parts[0], parts[1])
-    if (!file || !isWithin(file, path.dirname(file))) return new Response('Forbidden', { status: 403 })
+    if (u.host === 'ref' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^[\d-]+\.jpg$/.test(parts[1])) { root = refsDir; file = path.join(refsDir, parts[0], parts[1]) }
+    if (!file || !root || !isWithin(file, root)) return new Response('Forbidden', { status: 403 })
     return net.fetch(pathToFileURL(file).toString())
   })
 
@@ -106,8 +108,8 @@ app.whenReady().then(async () => {
   })
 
   const modelsDir = path.join(userData, 'models')
-  engine = new EngineManager(appRoot, modelsDir)
-  const models = new ModelManager(appRoot, modelsDir, db)
+  engine = new EngineManager(engineRoot, modelsDir)
+  const models = new ModelManager(engineRoot, modelsDir, db)
   engine.on('status', (s) => broadcast(IPC.engineStatusEvent, s))
 
   for (const pid of recoverInterruptedJobs(db)) {
@@ -169,6 +171,9 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 app.on('before-quit', () => {
   // Any running job stays marked 'running' and is recovered as 'paused' on next launch (batches are committed).
   stopWatching?.()
+  // Detach listeners first: the engine exits after the database is closed, and its "stopped" status must not try to
+  // write a notification into the closed database (that threw "database is not open" on every quit).
+  engine?.removeAllListeners('status')
   void engine?.stop()
   try { db?.close() } catch { /* already closed */ }
 })

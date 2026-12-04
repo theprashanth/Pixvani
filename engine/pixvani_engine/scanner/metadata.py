@@ -12,13 +12,11 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-try:
-    import pillow_heif  # type: ignore
+from pixvani_engine import imageio_mac
 
-    pillow_heif.register_heif_opener()
-    HEIF = True
-except Exception:  # noqa: BLE001
-    HEIF = False
+# HEIC/HEIF go through macOS ImageIO (pillow-heif bundles the GPL x265 encoder; see AI_MODELS.md licence review).
+HEIF = imageio_mac._load()
+HEIF_EXT = imageio_mac.HEIF_EXT
 
 try:
     import rawpy  # type: ignore
@@ -101,6 +99,24 @@ def process_one(item: dict[str, Any], thumb_size: int) -> dict[str, Any]:
         res["size_bytes"] = st.st_size
         res["mtime_ms"] = int(st.st_mtime * 1000)
         full_size: tuple[int, int] | None = None
+        if ext in HEIF_EXT:
+            if not HEIF:
+                return {**res, "error": "HEIC/HEIF decoding needs macOS", "unsupported": True}
+            # ImageIO returns the photo already turned upright and downscaled; EXIF fields come from its properties.
+            img, hm = imageio_mac.decode(path, thumb_size)
+            with img:
+                o = hm["orientation"]
+                pw, ph = hm["pixel_size"]
+                full_size = (ph, pw) if o in (5, 6, 7, 8) else (pw, ph)
+                meta = {"capture_time": _iso(hm["capture_time"]), "camera_make": _clean(hm["camera_make"]),
+                        "camera_model": _clean(hm["camera_model"]), "orientation": o}
+                os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
+                tmp = thumb_path + ".tmp"
+                img.save(tmp, "JPEG", quality=82, optimize=True)
+                os.replace(tmp, thumb_path)
+                res.update(meta)
+                res.update({"ok": True, "width": full_size[0], "height": full_size[1], "thumb_w": img.size[0], "thumb_h": img.size[1]})
+                return res
         if ext in RAW_EXT:
             if not RAW:
                 return {**res, "error": "RAW decoder not installed", "unsupported": True}

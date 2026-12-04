@@ -138,8 +138,8 @@ export function Selections() {
         {/* Left panel */}
         <div className="flex flex-col gap-4 sticky top-4">
           <Card className="p-4">
-            <label className="text-[12px] text-fg-2">Project</label>
-            <select className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[14px] font-semibold" value={projectId} onChange={(e) => { setProjectId(Number(e.target.value)); setFocus(null); setFilter('review'); setAutoPicked(false) }}>
+            <label htmlFor="sel-project" className="text-[12px] text-fg-2">Project</label>
+            <select id="sel-project" className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[14px] font-semibold" value={projectId} onChange={(e) => { setProjectId(Number(e.target.value)); setFocus(null); setFilter('review'); setAutoPicked(false) }}>
               {reviewable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <div className="mt-3 text-[12px] text-fg-2 space-y-0.5">
@@ -148,8 +148,8 @@ export function Selections() {
             </div>
           </Card>
           <Card className="p-4" data-testid="selection">
-            <label className="text-[12px] text-fg-2">Selection mode</label>
-            <select className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[13px]" value={sel?.mode ?? 'strict'} disabled={locked || busy}
+            <label htmlFor="sel-mode" className="text-[12px] text-fg-2">Selection mode</label>
+            <select id="sel-mode" className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[13px]" value={sel?.mode ?? 'strict'} disabled={locked || busy}
               title={SELECTION_MODES.find((m) => m.id === sel?.mode)?.description}
               onChange={(e) => void apply('Selection mode changed', async () => { setSel(await call(px.selection.setMode(projectId, e.target.value as SelectionMode))); return true as const })}>
               {SELECTION_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -175,8 +175,8 @@ export function Selections() {
             ))}
           </Card>
           <Card className="p-4">
-            <label className="text-[12px] text-fg-2">Similar-shot sensitivity</label>
-            <select className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[13px]" value={prefs?.similaritySensitivity ?? 'balanced'}
+            <label htmlFor="sel-sensitivity" className="text-[12px] text-fg-2">Similar-shot sensitivity</label>
+            <select id="sel-sensitivity" className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[13px]" value={prefs?.similaritySensitivity ?? 'balanced'}
               onChange={(e) => void updatePrefs({ similaritySensitivity: e.target.value as SimilaritySensitivity })}>
               <option value="conservative">Conservative (fewer, tighter groups)</option>
               <option value="balanced">Balanced</option>

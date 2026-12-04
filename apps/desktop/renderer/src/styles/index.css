@@ -17,16 +17,16 @@
   --px-grad-end: #6D28D9;
   --px-primary-soft: #EDE9FE;
   --px-text: #141321;
-  --px-text-2: #6B687C;
-  --px-muted: #9693A5;
+  --px-text-2: #5B586C;
+  --px-muted: #716E82; /* ≥ 4.5:1 on card and page (WCAG AA) */
   --px-border: #E8E5F0;
-  --px-success: #16A34A;
+  --px-success: #15803D;
   --px-success-bg: #DCFCE7;
-  --px-warning: #D97706;
+  --px-warning: #B45309;
   --px-warning-bg: #FEF3C7;
-  --px-error: #DC2626;
+  --px-error: #B91C1C;
   --px-error-bg: #FEE2E2;
-  --px-info: #2563EB;
+  --px-info: #1D4ED8;
   --px-info-bg: #DBEAFE;
   --px-pink-bg: #FCE7F3;
   --px-orange-bg: #FFEDD5;
@@ -38,12 +38,12 @@
   --px-card: #1C1A28;
   --px-sidebar: #15131F;
   --px-sidebar-2: #221F31;
-  --px-primary: #8B5CF6;
-  --px-primary-hover: #A78BFA;
+  --px-primary: #7C3AED; /* white text on it ≥ 4.5:1; accent text uses .dark .text-primary below */
+  --px-primary-hover: #6D28D9;
   --px-primary-soft: #2A2340;
   --px-text: #F8F7FC;
   --px-text-2: #A7A3B7;
-  --px-muted: #7D7990;
+  --px-muted: #9591A8;
   --px-border: #302D40;
   --px-success-bg: #14301F;
   --px-warning-bg: #3A2A10;
@@ -54,6 +54,14 @@
   --px-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
   color-scheme: dark;
 }
+
+/* Dark mode: status and accent colours used as text get bright variants (≥ 4.5:1 on dark cards and tinted badges);
+   the solid fills keep the darker shared token so white text on them stays readable. */
+.dark .text-success { color: #4ADE80; }
+.dark .text-warning { color: #FBBF24; }
+.dark .text-error { color: #F87171; }
+.dark .text-info { color: #60A5FA; }
+.dark .text-primary { color: #A78BFA; }
 
 @theme inline {
   --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;

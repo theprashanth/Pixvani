@@ -3,6 +3,7 @@ import { useApp } from '../../stores/app'
 import { formatCount, formatDate } from '../../lib/format'
 import { Button, Card, EmptyState, SectionTitle, StatusBadge } from '../ui'
 import { ProjectActionsMenu } from '../ProjectActions'
+import { rowKeys } from '../../lib/a11y'
 import { thumbUrl } from '../../lib/progress'
 
 export function RecentProjects() {
@@ -20,7 +21,8 @@ export function RecentProjects() {
       ) : (
         <ul className="divide-y divide-line border-t border-line">
           {recent.map((p) => (
-            <li key={p.id} className="flex items-center gap-4 py-3 cursor-pointer hover:bg-bg/60 rounded-lg -mx-2 px-2" onClick={() => navigate('projects', { projectId: p.id })}>
+            <li key={p.id} className="flex items-center gap-4 py-3 cursor-pointer hover:bg-bg/60 rounded-lg -mx-2 px-2 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={() => navigate('projects', { projectId: p.id })} {...rowKeys(() => navigate('projects', { projectId: p.id }))} aria-label={`Open ${p.name}`}>
               <div className="w-[100px] h-[58px] rounded-thumb bg-primary-soft text-primary/60 flex items-center justify-center shrink-0 overflow-hidden">
                 {p.coverImageId ? <img src={thumbUrl(p.id, p.coverImageId)} alt="" className="size-full object-cover" /> : <ImageIcon className="size-6" />}
               </div>

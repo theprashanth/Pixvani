@@ -26,7 +26,9 @@ def detect() -> dict[str, Any]:
     numpy_ok, numpy_v = _try_import("numpy")
     cv2_ok, cv2_v = _try_import("cv2")
     pil_ok, pil_v = _try_import("PIL")
-    heif_ok, _ = _try_import("pillow_heif")
+    from pixvani_engine import imageio_mac
+
+    heif_ok = imageio_mac._load()
     raw_ok, _ = _try_import("rawpy")
     ort_ok, ort_v = _try_import("onnxruntime")
     providers: list[str] = []

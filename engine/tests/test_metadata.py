@@ -65,3 +65,43 @@ class MetadataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(sys.platform == "darwin", "HEIC is decoded by macOS ImageIO")
+class HeicTests(unittest.TestCase):
+    """Phase 10: HEIC through ImageIO (no pillow-heif / GPL x265 in the app)."""
+
+    def setUp(self):
+        import subprocess
+
+        self.dir = tempfile.mkdtemp()
+        jpg = os.path.join(self.dir, "src.jpg")
+        img = Image.new("RGB", (400, 200), (200, 30, 30))
+        img.paste((30, 30, 200), (0, 0, 60, 200))  # blue left edge → top after orientation 6
+        exif = Image.Exif()
+        exif[271], exif[272], exif[274] = "Apple", "iPhone 17", 6
+        exif.get_ifd(0x8769)[36867] = "2026:02:20 18:05:07"
+        img.save(jpg, "JPEG", exif=exif, quality=92)
+        self.heic = os.path.join(self.dir, "IMG_0001.HEIC")
+        subprocess.run(["sips", "-s", "format", "heic", jpg, "--out", self.heic], check=True, capture_output=True)
+
+    def test_metadata_and_upright_thumbnail(self):
+        before = sha(self.heic)
+        [r] = process_batch([{"id": 1, "path": self.heic, "thumb_path": os.path.join(self.dir, "c", "1.jpg")}], 128)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["camera_make"], r["camera_model"], r["orientation"]), ("Apple", "iPhone 17", 6))
+        self.assertEqual(r["capture_time"], "2026-02-20T18:05:07")
+        self.assertEqual((r["width"], r["height"]), (200, 400))
+        with Image.open(os.path.join(self.dir, "c", "1.jpg")) as t:
+            self.assertEqual(t.size, (64, 128))
+            r_, g_, b_ = t.convert("RGB").getpixel((32, 4))
+            self.assertGreater(b_, r_, "top of the upright thumbnail is the blue edge")
+        self.assertEqual(sha(self.heic), before, "source file must be untouched")
+
+    def test_analysis_loader_and_missing(self):
+        from pixvani_engine.faces.analyze import load_oriented
+
+        bgr = load_oriented(self.heic, 300)
+        self.assertEqual(bgr.shape[:2], (300, 150))
+        [r] = process_batch([{"id": 2, "path": os.path.join(self.dir, "gone.heic"), "thumb_path": os.path.join(self.dir, "c", "2.jpg")}], 128)
+        self.assertTrue(r.get("missing"), r)
