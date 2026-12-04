@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CircleSlash, FolderOpen, ImageIcon, Loader2, Pause, Play, RotateCcw, Sparkles, Square } from 'lucide-react'
+import { AlertTriangle, Check, FolderOpen, ImageIcon, Loader2, Pause, Play, RotateCcw, Sparkles, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ImageSummary, JobEvent, ProjectScanSummary } from '@shared/types'
 import { Header } from '../components/Header'
@@ -16,7 +16,7 @@ const PIPELINE = [
   { key: 'faces', label: 'Faces & people' },
   { key: 'quality', label: 'Quality metrics' },
   { key: 'grouping', label: 'Face-aware groups' },
-  { key: 'selection', label: 'Best photo selection', future: 'Phase 6' }
+  { key: 'selection', label: 'Best photo selection' }
 ] as const
 
 export function Processing() {
@@ -135,15 +135,14 @@ export function Processing() {
             </div>
             <ol className="mt-5 grid grid-cols-8 gap-2">
               {PIPELINE.map((s, i) => {
-                const done = 'future' in s ? false : scanned || (stageIdx > i) || live?.stage === 'done'
+                const done = scanned || (stageIdx > i) || live?.stage === 'done'
                 const current = running && stageIdx === i
                 return (
-                  <li key={s.key} className="flex flex-col items-center text-center gap-1.5" title={'future' in s ? `Arrives in ${s.future}` : undefined}>
+                  <li key={s.key} className="flex flex-col items-center text-center gap-1.5">
                     <span className={cx('size-7 rounded-full flex items-center justify-center border', done ? 'bg-success border-success text-white' : current ? 'border-primary text-primary' : 'border-line text-muted')}>
-                      {done ? <Check className="size-4" /> : current ? <Loader2 className="size-4 animate-spin" /> : 'future' in s ? <CircleSlash className="size-3.5" /> : <span className="size-1.5 rounded-full bg-current" />}
+                      {done ? <Check className="size-4" /> : current ? <Loader2 className="size-4 animate-spin" />  : <span className="size-1.5 rounded-full bg-current" />}
                     </span>
-                    <span className={cx('text-[12px] leading-tight', 'future' in s ? 'text-muted' : 'text-fg')}>{s.label}</span>
-                    {'future' in s && <span className="text-[10px] text-muted">{s.future}</span>}
+                    <span className={'text-[12px] leading-tight text-fg'}>{s.label}</span>
                   </li>
                 )
               })}

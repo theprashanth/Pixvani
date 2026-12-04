@@ -23,6 +23,7 @@ import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGro
 import { clearFacialData, faceStats, facesForImages, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
 import { listMoments, momentCount } from '../../../../database/repositories/moments'
+import { clearOverrides, selectionSummary, setOverride, setProjectMode } from '../../../../database/repositories/selection'
 import { addReference, applyReferenceLabels, conflictingReference, listReferences, removeReference } from '../../../../database/repositories/references'
 import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
@@ -272,6 +273,17 @@ export function registerHandlers(ctx: HandlerContext) {
     notify('info', 'Facial data cleared', `${deleted.toLocaleString('en-IN')} face record(s) and all face/image embeddings were deleted. Groups are kept; run AI processing again to rebuild face-aware grouping.`)
     return { deleted }
   })
+
+  // Phase 6 selection: decisions are computed from groups and scores; only the user's own choices are stored.
+  handle(IPC.selSummary, (id: unknown) => selectionSummary(db, v.id.parse(id)))
+  handle(IPC.selSet, (img: unknown, d: unknown) => { setOverride(db, v.id.parse(img), z.enum(['keep', 'reject']).nullable().parse(d)); return true as const })
+  handle(IPC.selSetMode, (id: unknown, mode: unknown) => {
+    const pid = v.id.parse(id)
+    if (!getProject(db, pid)) throw new Error('Project not found')
+    setProjectMode(db, pid, z.enum(['strict', 'balanced', 'conservative', 'manual']).parse(mode))
+    return selectionSummary(db, pid)
+  })
+  handle(IPC.selReset, (id: unknown) => ({ cleared: clearOverrides(db, v.id.parse(id)) }))
 
   // Reference photos: the user shows who the bride, groom and family are. Only paths chosen in Pixvani's own
   // picker are accepted; the photos are only read, and a small face crop is kept for display.

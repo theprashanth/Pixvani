@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { selectGroup, type SelGroup } from '../apps/desktop/electron/analysis/selection'
+import type { QualityScore } from '../shared/types'
+import { openDatabase } from '../database/connection'
+import { createProject } from '../database/repositories/projects'
+import { upsertDiscovered } from '../database/repositories/images'
+import { replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
+import { computeSelection, selectionSummary, setOverride, setProjectMode } from '../database/repositories/selection'
+import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
+
+const q = (score: number, reasons: string[] = [], confidence: QualityScore['confidence'] = 'high'): QualityScore =>
+  ({ score, rank: 1, profile: 'people', reasons, eyesClosed: 0, mainFaces: 3, eyesRead: 3, confidence })
+const group = (members: [number, number, string, string[]?][], extra: Partial<SelGroup> = {}): SelGroup => ({
+  id: 1, kind: 'similar', representativeId: members[0][0], confidenceLabel: 'high', needsReview: false, dismissed: false,
+  members: members.map(([imageId, score, phash, reasons]) => ({ imageId, filename: `IMG_${imageId}.JPG`, phash, quality: q(score, reasons) })),
+  ...extra
+})
+const A = '0000000000000000', NEAR = '0000000000000007', FAR = '00000000000fffff', FAR2 = 'fffff00000000000'
+
+describe('selection (Phase 6)', () => {
+  it('strict keeps the best shot of a confident group and explains the others', () => {
+    const s = selectGroup(group([[1, 80, A, ['1 more person with closed eyes']], [2, 100, NEAR], [3, 92, FAR]]), 'strict')
+    expect([...s].filter(([, d]) => d.decision === 'keep').map(([id]) => id)).toEqual([2])
+    expect(s.get(1)!.reason).toBe('IMG_2.JPG is better: this shot has 1 more person with closed eyes.')
+    expect(s.get(2)!.reason).toBe('Best of 3 similar shots.')
+  })
+
+  it('never leaves a photo out when the grouping is uncertain', () => {
+    for (const extra of [{ needsReview: true }, { confidenceLabel: 'low' as const }]) {
+      const s = selectGroup(group([[1, 40, A], [2, 100, NEAR]], extra), 'strict')
+      expect([...s.values()].every((d) => d.decision === 'keep' && d.review)).toBe(true)
+    }
+    // Conservative also keeps everything in medium-confidence groups; strict does not.
+    const medium = group([[1, 40, A], [2, 100, NEAR]], { confidenceLabel: 'medium' })
+    expect(selectGroup(medium, 'conservative').get(1)!.decision).toBe('keep')
+    expect(selectGroup(medium, 'strict').get(1)!.decision).toBe('reject')
+  })
+
+  it('balanced keeps up to two visibly different, close alternatives', () => {
+    const g = group([[1, 100, A], [2, 98, NEAR], [3, 95, FAR], [4, 90, FAR2], [5, 70, 'ffffffffffffffff']])
+    const s = selectGroup(g, 'balanced')
+    expect([1, 2, 3, 4, 5].map((id) => s.get(id)!.decision)).toEqual(['keep', 'reject', 'keep', 'keep', 'reject'])
+    expect(s.get(3)!.reason).toMatch(/alternative.*5 point/)
+  })
+
+  it('ties go to the representative; low-confidence picks are flagged', () => {
+    const s = selectGroup(group([[1, 100, A], [2, 100, NEAR]], { representativeId: 2 }), 'strict')
+    expect(s.get(2)!.decision).toBe('keep')
+    expect(s.get(1)!.reason).toMatch(/Same score as IMG_2/)
+    const g = group([[1, 100, A]]); g.members[0].quality = q(100, [], 'low')
+    expect(selectGroup({ ...g, members: [...g.members, { imageId: 2, filename: 'b', phash: NEAR, quality: q(90) }] }, 'strict').get(1)!.review).toBe(true)
+  })
+
+  it('exact copies keep the representative; manual decides nothing; dismissed groups are unique photos', () => {
+    const ex = selectGroup(group([[1, 0, A], [2, 0, A]], { kind: 'exact', representativeId: 2 }), 'strict')
+    expect(ex.get(2)!.decision).toBe('keep')
+    expect(ex.get(1)!.reason).toBe('Exact copy of IMG_2.JPG, which is kept.')
+    expect([...selectGroup(group([[1, 50, A], [2, 100, NEAR]]), 'manual').values()].every((d) => d.decision === 'undecided')).toBe(true)
+    expect([...selectGroup(group([[1, 50, A], [2, 100, NEAR]], { dismissed: true }), 'strict').values()].every((d) => d.decision === 'keep')).toBe(true)
+  })
+
+  it('the user overrides any decision', () => {
+    const s = selectGroup(group([[1, 50, A], [2, 100, NEAR]]), 'strict', new Map([[1, 'keep' as const], [2, 'reject' as const]]))
+    expect(s.get(1)).toMatchObject({ decision: 'keep', auto: false })
+    expect(s.get(2)).toMatchObject({ decision: 'reject', auto: false })
+  })
+})
+
+describe('selection repository (migration 009)', () => {
+  it('computes decisions for the whole project, keeps overrides, and follows the project mode', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    upsertDiscovered(db, p.id, 1, Array.from({ length: 4 }, (_, i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/IMG_${i}.JPG`, relPath: `IMG_${i}.JPG`, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const ids = (db.prepare('SELECT id FROM images WHERE project_id = ? ORDER BY id').all(p.id) as { id: number }[]).map((r) => r.id)
+    replaceAutoGroups(db, p.id, [{ kind: 'similar', representativeId: ids[0], members: ids.slice(0, 3).map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.9, label: 'high', needsReview: false, metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: 3 } } as never])
+    const first = computeSelection(db, p.id)
+    expect(first.get(ids[3])!.reason).toMatch(/Unique/)
+    expect([ids[0], ids[1], ids[2]].filter((id) => first.get(id)!.decision === 'keep')).toHaveLength(1)
+    expect(selectionSummary(db, p.id)).toMatchObject({ total: 4, keep: 2, reject: 2, overrides: 0, mode: 'strict' })
+
+    const rejected = ids.slice(0, 3).find((id) => first.get(id)!.decision === 'reject')!
+    setOverride(db, rejected, 'keep')
+    expect(computeSelection(db, p.id).get(rejected)).toMatchObject({ decision: 'keep', auto: false })
+    setProjectMode(db, p.id, 'manual')
+    expect(selectionSummary(db, p.id)).toMatchObject({ keep: 2, undecided: 2, overrides: 1, mode: 'manual' })
+    setOverride(db, rejected, null)
+    const g = db.prepare('SELECT id FROM similarity_groups WHERE project_id = ?').get(p.id) as { id: number }
+    dismissGroup(db, g.id, true)
+    expect(selectionSummary(db, p.id)).toMatchObject({ keep: 4, reject: 0 })
+  })
+})

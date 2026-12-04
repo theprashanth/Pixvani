@@ -219,8 +219,12 @@ export interface DuplicateGroup {
   manual: boolean
   dismissed: boolean
   metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean; sequence?: boolean }
-  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null; quality?: QualityScore | null }[]
+  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null; quality?: QualityScore | null; selection?: SelectionDecision | null }[]
 }
+
+/** Phase 6. 'reject' = not selected (nothing is ever deleted). auto = computed from groups and scores; false = the user's own choice. */
+export interface SelectionDecision { decision: 'keep' | 'reject' | 'undecided'; reason: string; review: boolean; auto: boolean; groupId: number | null }
+export interface SelectionSummary { total: number; keep: number; reject: number; undecided: number; review: number; overrides: number; mode: SelectionMode }
 
 export interface DuplicateSummary {
   exact: { groups: number; photos: number }

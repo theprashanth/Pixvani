@@ -1,3 +1,5 @@
+import { selectGroup } from '../../apps/desktop/electron/analysis/selection'
+import { loadOverrides, projectMode } from './selection'
 import { scoreGroup, type QFace, type QPhoto } from '../../apps/desktop/electron/analysis/quality'
 import { getPreferences } from './preferences'
 import type { DuplicateGroup, GroupKind } from '../../shared/types'
@@ -64,16 +66,20 @@ export function loadQualityPhotos(db: Db, imageIds: number[]): QPhoto[] {
 
 function hydrateGroup(db: Db, r: GroupRow): DuplicateGroup {
   const members = db.prepare(`SELECT i.id imageId, i.filename, i.rel_path relPath, i.size_bytes sizeBytes, i.width, i.height, i.capture_time captureTime,
-      i.thumb_path IS NOT NULL hasThumb, i.face_count faceCount, m.phash_distance phashDistance, m.exact_of_image_id exactOf
+      i.thumb_path IS NOT NULL hasThumb, i.face_count faceCount, i.phash, m.phash_distance phashDistance, m.exact_of_image_id exactOf
     FROM similarity_group_members m JOIN images i ON i.id = m.image_id WHERE m.group_id = ?
     ORDER BY i.capture_time IS NULL, i.capture_time, i.rel_path`).all(r.id) as unknown as DuplicateGroup['members']
   const scores = r.kind === 'similar' ? scoreGroup(loadQualityPhotos(db, members.map((m) => m.imageId)), getPreferences(db).qualityWeights) : new Map()
-  return {
+  const pr = r as GroupRow & { project_id?: number }
+  const base = {
     id: r.id, kind: r.kind as GroupKind, representativeId: r.representative_image_id, confidence: r.confidence,
     confidenceLabel: r.confidence_label as DuplicateGroup['confidenceLabel'], needsReview: !!r.needs_review, manual: !!r.manual, dismissed: !!r.dismissed,
     metrics: r.metrics_json ? JSON.parse(r.metrics_json) : {},
     members: members.map((m) => ({ ...m, hasThumb: !!m.hasThumb, quality: scores.get(m.imageId) ?? null }))
   }
+  if (pr.project_id == null) return base
+  const sel = selectGroup(base, projectMode(db, pr.project_id), loadOverrides(db, pr.project_id))
+  return { ...base, members: base.members.map((m) => ({ ...m, selection: sel.get(m.imageId) ?? null })) }
 }
 
 export function getGroup(db: Db, id: number): (DuplicateGroup & { projectId: number }) | null {

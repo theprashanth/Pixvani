@@ -43,3 +43,7 @@
 - Partly covered faces (low detection confidence) lower a shot's rank against its group; slider renamed "Faces visible & facing camera".
 - Reference photos ("Who's who"): optional photos of the bride, groom and family label matching people automatically (migration 008, engine `reference_face`, `references.*` IPC, card in the New Project wizard and the People panel). User labels always win. Ambiguous photos (two large faces, or a face already added under another role) are refused.
 - Composition checked on real groups (tilt, head room, faces cut by the frame): no reliable signal, no metric. Phase 5 complete.
+
+### Phase 6 (in progress): selection
+- Selection modes Strict / Balanced / Conservative / Manual, computed live from groups and quality scores. Unique photos are always kept; uncertain groups keep every shot and are flagged; every decision has a reason.
+- Keep / Leave out on any photo (migration 009 `selection_overrides`), per-photo reasons in details, a Selection card with mode and counts in Selections, and the "Best photo selection" step in Processing.

@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -94,6 +94,14 @@ export interface PixvaniApi {
     /** Deletes face boxes, embeddings and person clusters. All projects when projectId is omitted. */
     clear(projectId?: number): Promise<Result<{ deleted: number }>>
   }
+  selection: {
+    summary(projectId: number): Promise<Result<SelectionSummary>>
+    /** The user's choice for one photo; null returns it to the automatic decision. */
+    set(imageId: number, decision: 'keep' | 'reject' | null): Promise<Result<true>>
+    setMode(projectId: number, mode: SelectionMode): Promise<Result<SelectionSummary>>
+    /** Removes all of the user's choices in a project. */
+    reset(projectId: number): Promise<Result<{ cleared: number }>>
+  }
   references: {
     list(projectId: number): Promise<Result<ReferenceFace[]>>
     /** Native picker; the chosen paths are the only ones `add` accepts. */
@@ -161,6 +169,10 @@ export const IPC = {
   facesPeople: 'faces:people',
   facesSetLabel: 'faces:setLabel',
   facesClear: 'faces:clear',
+  selSummary: 'selection:summary',
+  selSet: 'selection:set',
+  selSetMode: 'selection:setMode',
+  selReset: 'selection:reset',
   refsList: 'refs:list',
   refsPick: 'refs:pick',
   refsAdd: 'refs:add',
