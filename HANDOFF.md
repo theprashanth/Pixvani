@@ -34,7 +34,7 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
 - **Optional:** second labelling round on 10160220 to double the evidence before Phase 6 relies on the scores (`node scripts/quality-pairs.mjs export <userData> <out.html>`).
 - **Scratch data is per session.** Previous runs lived in a session scratchpad and may be gone. To recreate them, re-run `scripts/run-report.mjs` for each folder into a new `PIXVANI_USERDATA` (about 25 min for 10160220; 10060220 is smaller). A re-run resumes pending stages.
 - The spec is "Pixvani Master Development Specification v3.0" (summary: [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). No fake results, no source modification, everything local, commercial licences only.
-- Pushed to `theprashanth/Pixvani` up to e3ff512 only. Later commits are local. **Push only when the user asks.**
+- `main` is pushed to `theprashanth/Pixvani` (2026-12-04, including this handoff). **Push only when the user asks.**
 
 ## How to run
 ```bash
