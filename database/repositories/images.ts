@@ -102,9 +102,10 @@ export function scanSummary(db: Db, projectId: number): ProjectScanSummary {
 }
 
 export function listImages(db: Db, projectId: number, opts: { offset: number; limit: number; status?: string }): ImageSummary[] {
-  const where = opts.status ? 'AND meta_status = ?' : ''
+  // 'problem' = every photo that could not be read (failed, unsupported or missing).
+  const where = opts.status === 'problem' ? "AND meta_status IN ('failed', 'unsupported', 'missing')" : opts.status ? 'AND meta_status = ?' : ''
   const args: (string | number)[] = [projectId]
-  if (opts.status) args.push(opts.status)
+  if (opts.status && opts.status !== 'problem') args.push(opts.status)
   args.push(opts.limit, opts.offset)
   return db.prepare(`SELECT id, filename, rel_path relPath, ext, size_bytes sizeBytes, width, height, capture_time captureTime,
       camera_make cameraMake, camera_model cameraModel, meta_status metaStatus, meta_error metaError, thumb_path IS NOT NULL hasThumb

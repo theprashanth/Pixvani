@@ -96,6 +96,13 @@ describe('processing pipeline (real engine)', () => {
     expect(img).toMatchObject({ width: 640, height: 480, cameraMake: 'Nikon', cameraModel: 'Z8', hasThumb: true })
     expect(existsSync(path.join(thumbs, String(p.id), `${img.id}.jpg`))).toBe(true)
     expect(getProject(db, p.id)!.coverImageId).not.toBeNull()
+    // The Scanned photos list pages through every photo (it used to stop at 60), and 'problem' lists every unreadable one
+    const pages = [0, 60, 120].flatMap((offset) => listImages(db, p.id, { offset, limit: 60, status: 'done' }))
+    expect(pages).toHaveLength(150)
+    expect(new Set(pages.map((i) => i.id)).size).toBe(150)
+    const problems = listImages(db, p.id, { offset: 0, limit: 500, status: 'problem' })
+    expect(problems).toHaveLength(1)
+    expect(['failed', 'unsupported']).toContain(problems[0].metaStatus)
     // progress is real: monotonic, totals match
     const meta = seen.filter((x) => x.stage === 'metadata' && x.total)
     expect(meta.at(-1)!.processed).toBe(meta.at(-1)!.total)

@@ -19,6 +19,9 @@ const PIPELINE = [
   { key: 'selection', label: 'Best photo selection' }
 ] as const
 
+/** Scanned photos are listed PAGE at a time; the IPC call returns at most CHUNK rows. */
+const PAGE = 120, CHUNK = 500
+
 export function Processing() {
   const { projects, progress, pageParams, navigate, runAction } = useApp()
   const [projectId, setProjectId] = useState<number | null>(progress?.projectId ?? pageParams.projectId ?? projects[0]?.id ?? null)
@@ -26,6 +29,7 @@ export function Processing() {
   const [log, setLog] = useState<JobEvent[]>([])
   const [images, setImages] = useState<ImageSummary[]>([])
   const [filter, setFilter] = useState<'done' | 'failed'>('done')
+  const [shown, setShown] = useState(PAGE)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const project = projects.find((p) => p.id === projectId) ?? null
   const live = progress && progress.projectId === projectId ? progress : null
@@ -34,16 +38,26 @@ export function Processing() {
   const reload = useCallback(async () => {
     if (!projectId) return
     const px = api()
-    const [s, l, imgs] = await Promise.all([
-      call(px.processing.summary(projectId)), call(px.processing.log(projectId)),
-      call(px.processing.images(projectId, { offset: 0, limit: 60, status: filter === 'failed' ? undefined : 'done' }))
-    ])
+    const status = filter === 'failed' ? 'problem' as const : 'done' as const
+    // Everything the user has paged to so far, fetched in IPC-sized chunks.
+    const fetchShown = async () => {
+      const out: ImageSummary[] = []
+      while (out.length < shown) {
+        const want = Math.min(CHUNK, shown - out.length)
+        const batch = await call(px.processing.images(projectId, { offset: out.length, limit: want, status }))
+        out.push(...batch)
+        if (batch.length < want) break
+      }
+      return out
+    }
+    const [s, l, imgs] = await Promise.all([call(px.processing.summary(projectId)), call(px.processing.log(projectId)), fetchShown()])
     setSummary(s)
     setLog(l)
-    setImages(filter === 'failed' ? imgs.filter((i) => i.metaStatus !== 'done' && i.metaStatus !== 'pending') : imgs)
-  }, [projectId, filter])
+    setImages(imgs)
+  }, [projectId, filter, shown])
 
   useEffect(() => { void reload() }, [reload])
+  useEffect(() => setShown(PAGE), [projectId, filter])
   useEffect(() => api().processing.onLog((e) => { if (e.projectId === projectId) setLog((l) => [e, ...l].slice(0, 200)) }), [projectId])
   // Throttled refresh of counts/thumbnails while a job is live.
   const last = useRef(0)
@@ -184,6 +198,18 @@ export function Processing() {
                   ))}
                 </ul>
               )}
+            {(() => {
+              const total = filter === 'done' ? summary?.done ?? 0 : (summary?.failed ?? 0) + (summary?.unsupported ?? 0) + (summary?.missing ?? 0)
+              return images.length > 0 && (
+                <div className="flex items-center gap-3 mt-4 text-[12px] text-fg-2">
+                  <span>Showing {formatCount(images.length)} of {formatCount(Math.max(total, images.length))}</span>
+                  {images.length < total && images.length >= shown && <>
+                    <Button size="sm" variant="secondary" onClick={() => setShown((n) => n + PAGE)}>Show more</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setShown(total)}>Show all</Button>
+                  </>}
+                </div>
+              )
+            })()}
           </Card>
         </div>
 
