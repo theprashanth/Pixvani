@@ -18,8 +18,8 @@ _Last updated: 2026-12-04. Read this first when continuing in a new session._
   - Relative scoring in `apps/desktop/electron/analysis/quality.ts`: within a shot group only, couple counts 3×, background faces ignored, eye penalty relative to the group's best shot.
   - Quality chips in Selections (★ = best, eye-off = more closed eyes than the best shot), reasons in photo details, weight presets and sliders in Settings.
 - **Next for Phase 5:**
-  1. User validation: build a small "which is better?" compare screen; the user labels ~60 pairs from 10060220. Report agreement, then tune the weights in `quality.ts` (`P` table, `BLINK_OPEN`/`BLINK_CLOSED`).
-  2. Run the second real folder `~/Downloads/DCIM/10160220` (1,555 files, 33 GB; run in the background).
+  1. User validation: compare tool is built: `scripts/quality-pairs.mjs` (`export` writes a self-contained labelling page with 60 pairs from shot groups, spread over score gaps; `score` reports agreement and lists disagreements with reasons; optional weights JSON for tuning). Waiting on the user's `labels.json` for 10060220. Then tune `quality.ts` (`P` table, `BLINK_OPEN`/`BLINK_CLOSED`). The page embeds photos: keep it outside the repo.
+  2. Run the second real folder `~/Downloads/DCIM/10160220` (1,555 files, 33 GB): started 2026-12-04 in the background; check its report.
   3. Venue/décor profile check: scene groups use overall sharpness and exposure; verify on mandapam, flex banner and entrance shots.
 - **Then Phase 6 (selection):** pick the best per *shot group*, never per moment. Every new set of people with the couple keeps its own best shot (user rule). Unique photos are always kept. A blink only lowers rank.
 - The spec is "Pixvani Master Development Specification v3.0" (summary: [PRODUCT_SPEC.md](PRODUCT_SPEC.md)). No fake results, no source modification, everything local, commercial licences only.
