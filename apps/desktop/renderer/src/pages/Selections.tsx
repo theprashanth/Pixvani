@@ -1,10 +1,10 @@
-import { Ban, Check, Clock, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SELECTION_MODES } from '@shared/constants'
 import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
-import { ReviewGrid } from '../components/ReviewGrid'
+import { ReviewGrid, origUrl } from '../components/ReviewGrid'
 import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -31,6 +31,7 @@ export function Selections() {
   const [groups, setGroups] = useState<DuplicateGroup[]>([])
   const [more, setMore] = useState(false)
   const [focus, setFocus] = useState<{ group: DuplicateGroup; imageId: number } | null>(null)
+  const [viewer, setViewer] = useState<{ groupId: number; imageId: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [lastAction, setLastAction] = useState<{ label: string; undo: () => Promise<unknown> } | null>(null)
   const [faces, setFaces] = useState<FaceMap>({})
@@ -243,7 +244,7 @@ export function Selections() {
             <GroupCard key={g.id} g={g} projectId={projectId} disabled={locked || busy} focusId={focus?.group.id === g.id ? focus.imageId : null}
               faces={showFaces ? faces : {}} selected={mergeSel.includes(g.id)} onSelect={(on) => setMergeSel((s) => (on ? [...s, g.id] : s.filter((x) => x !== g.id)))}
               onSplit={(ids) => void apply('Photos moved to a new group', async () => { await call(px.groups.split(g.id, ids)); return true as const })}
-              onFocus={(imageId) => setFocus({ group: g, imageId })}
+              onOpen={(imageId) => { setFocus({ group: g, imageId }); setViewer({ groupId: g.id, imageId }) }}
               onDecide={decide}
               onRemove={(imageId) => void apply('Photo removed from group', () => call(px.groups.removeMember(g.id, imageId)))}
               onConfirm={() => void apply('Group confirmed', () => call(px.groups.confirm(g.id)))}
@@ -265,7 +266,108 @@ export function Selections() {
       <ConfirmDialog open={clearFaces} onClose={() => setClearFaces(false)} title="Clear facial data for this project?" confirmLabel="Clear facial data" danger
         body={<p className="text-[14px]">Permanently deletes the detected faces, face and scene embeddings and person clusters (with your labels) of this project. Photos, groups and your review decisions are kept.</p>}
         onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
+      {viewer && (() => {
+        const vg = groups.find((g) => g.id === viewer.groupId)
+        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} onDecide={locked || busy ? undefined : decide}
+          onMove={(imageId) => { setViewer({ groupId: vg.id, imageId }); setFocus({ group: vg, imageId }) }} onClose={() => setViewer(null)} />
+      })()}
     </div>
+  )
+}
+
+type Member = DuplicateGroup['members'][number]
+const PREVIEWABLE = /\.(jpe?g|png|webp)$/i
+
+/**
+ * Full-screen viewer for one group: the original (JPEG/PNG/WebP; RAW and HEIC from the thumbnail), every shot of the
+ * group in a strip, side-by-side compare with the lead kept shot, and Keep / Leave out.
+ * Keys: ← → move · P keep · X leave out · A automatic · C compare · Esc close.
+ */
+function GroupViewer({ g, projectId, imageId, onDecide, onMove, onClose }: {
+  g: DuplicateGroup; projectId: number; imageId: number; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void; onMove: (id: number) => void; onClose: () => void
+}) {
+  const [compare, setCompare] = useState(false)
+  const idx = Math.max(0, g.members.findIndex((m) => m.imageId === imageId))
+  const cur = g.members[idx]
+  const lead = g.members.filter((m) => m.selection?.decision === 'keep').sort((a, b) => (b.quality?.score ?? 0) - (a.quality?.score ?? 0))[0]
+    ?? g.members.find((m) => m.imageId === g.representativeId) ?? g.members[0]
+  const other = compare ? (lead.imageId !== cur.imageId ? lead : g.members[(idx + 1) % g.members.length]) : null
+  const keys = useRef({ cur, onDecide, onMove, onClose, idx })
+  keys.current = { cur, onDecide, onMove, onClose, idx }
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const k = keys.current, n = g.members.length
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'escape') k.onClose()
+      else if (key === 'arrowright' || key === 'arrowdown') k.onMove(g.members[(k.idx + 1) % n].imageId)
+      else if (key === 'arrowleft' || key === 'arrowup') k.onMove(g.members[(k.idx - 1 + n) % n].imageId)
+      else if (key === 'c') setCompare((c) => !c)
+      else if (k.onDecide && key === 'p') k.onDecide(k.cur, 'keep')
+      else if (k.onDecide && key === 'x') k.onDecide(k.cur, 'reject')
+      else if (k.onDecide && key === 'a') k.onDecide(k.cur, null)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [g])
+  const d = cur.selection
+  return (
+    <div className="fixed inset-0 z-50 bg-black flex flex-col" role="dialog" aria-label={`Group ${g.id} preview`} data-testid="group-viewer">
+      <div className="flex items-center gap-3 px-4 py-2 text-white/90 text-[13px]">
+        <strong>Group {String(g.id).padStart(3, '0')}</strong><span className="text-white/60">Photo {idx + 1} of {g.members.length}</span>
+        <span className="flex-1" />
+        <Button size="sm" variant={compare ? 'primary' : 'secondary'} icon={<Columns2 className="size-4" />} onClick={() => setCompare((c) => !c)} title="Show beside the kept shot (C)">Compare</Button>
+        <button onClick={onClose} className="size-9 rounded-full hover:bg-white/10 flex items-center justify-center" aria-label="Close preview (Esc)"><X className="size-5" /></button>
+      </div>
+      <div className="relative flex-1 min-h-0 flex gap-2 px-4">
+        {[cur, ...(other ? [other] : [])].map((m, side) => <ViewerPhoto key={m.imageId} m={m} projectId={projectId} label={other ? (side === 0 ? 'This shot' : m.imageId === lead.imageId ? 'Kept shot' : 'Next shot') : null} />)}
+        {g.members.length > 1 && <>
+          <button onClick={() => onMove(g.members[(idx - 1 + g.members.length) % g.members.length].imageId)} aria-label="Previous photo" className="absolute left-6 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center"><ChevronLeft className="size-6" /></button>
+          <button onClick={() => onMove(g.members[(idx + 1) % g.members.length].imageId)} aria-label="Next photo" className="absolute right-6 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center"><ChevronRight className="size-6" /></button>
+        </>}
+      </div>
+      <div className="px-4 pt-3 pb-2 flex items-center gap-3 flex-wrap text-white/90 text-[13px]">
+        <strong>{cur.filename}</strong>
+        {cur.quality && <QualityChip q={cur.quality} />}
+        {d && <span className={cx('text-[12px] px-2 py-0.5 rounded-full', d.decision === 'keep' ? 'bg-success text-white' : d.decision === 'reject' ? 'bg-white/15' : 'bg-warning text-white')}>
+          {d.decision === 'keep' ? 'Kept' : d.decision === 'reject' ? 'Left out' : 'Your choice'}{!d.auto && ' · by you'}</span>}
+        {d && <span className="text-white/60 text-[12px] min-w-0 truncate">{d.reason}</span>}
+        <span className="flex-1" />
+        {onDecide && d && <>
+          {d.decision !== 'keep' && <Button size="sm" icon={<Check className="size-4" />} onClick={() => onDecide(cur, 'keep')}>Keep (P)</Button>}
+          {d.decision !== 'reject' && <Button size="sm" variant="secondary" icon={<X className="size-4" />} onClick={() => onDecide(cur, 'reject')}>Leave out (X)</Button>}
+          {!d.auto && <Button size="sm" variant="ghost" onClick={() => onDecide(cur, null)}>Automatic (A)</Button>}
+        </>}
+      </div>
+      <div className="flex gap-2 px-4 pb-3 overflow-x-auto">
+        {g.members.map((m) => (
+          <button key={m.imageId} onClick={() => onMove(m.imageId)} aria-label={m.filename} aria-current={m.imageId === cur.imageId}
+            className={cx('relative h-16 aspect-[4/3] shrink-0 rounded-md overflow-hidden border-2', m.imageId === cur.imageId ? 'border-primary' : 'border-transparent opacity-70 hover:opacity-100')}>
+            {m.hasThumb ? <img src={thumbUrl(projectId, m.imageId)} alt="" className={cx('size-full object-cover', m.selection?.decision === 'reject' && 'opacity-45')} /> : <ImageIcon className="size-4 text-white/50 m-auto" />}
+            {m.selection?.decision === 'keep' && <span className="absolute bottom-0.5 right-0.5 size-4 rounded-full bg-success text-white flex items-center justify-center"><Check className="size-3" /></span>}
+            {m.quality && <span className="absolute top-0.5 left-0.5 text-[9px] px-1 rounded bg-black/60 text-white">{m.quality.score}</span>}
+          </button>
+        ))}
+      </div>
+      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · P keep · X leave out · A automatic · C compare · Esc close. Nothing is deleted.</p>
+    </div>
+  )
+}
+
+function ViewerPhoto({ m, projectId, label }: { m: Member; projectId: number; label: string | null }) {
+  const [full, setFull] = useState(false)
+  const previewable = PREVIEWABLE.test(m.filename)
+  return (
+    <figure className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 m-0">
+      <div className="relative flex-1 min-h-0 w-full flex items-center justify-center">
+        {/* Thumbnail at once, then the full-resolution original once it has loaded. */}
+        {m.hasThumb && <img src={thumbUrl(projectId, m.imageId)} alt="" className={cx('max-w-full max-h-full object-contain', full && 'hidden')} />}
+        {previewable && <img src={origUrl(m.imageId)} alt={m.filename} onLoad={() => setFull(true)} className={cx('max-w-full max-h-full object-contain', !full && 'hidden')} />}
+      </div>
+      {(label || !previewable) && <figcaption className="text-[12px] text-white/70">{label && <strong className="mr-2 text-white">{label}</strong>}{label && m.filename}{!previewable && ' · RAW/HEIC: preview from the thumbnail'}</figcaption>}
+    </figure>
   )
 }
 
@@ -295,9 +397,9 @@ function FaceCrop({ projectId, imageId, box }: { projectId: number; imageId: num
   )
 }
 
-function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect, onSplit, onFocus, onDecide, onRemove, onConfirm, onDismiss, onReset }: {
+function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect, onSplit, onOpen, onDecide, onRemove, onConfirm, onDismiss, onReset }: {
   g: DuplicateGroup; projectId: number; disabled: boolean; focusId: number | null; faces: FaceMap; selected: boolean; onSelect: (on: boolean) => void; onSplit: (ids: number[]) => void
-  onFocus: (id: number) => void; onDecide: (m: DuplicateGroup['members'][number], d: 'keep' | 'reject' | null) => void; onRemove: (id: number) => void; onConfirm: () => void; onDismiss: () => void; onReset: () => void
+  onOpen: (id: number) => void; onDecide: (m: DuplicateGroup['members'][number], d: 'keep' | 'reject' | null) => void; onRemove: (id: number) => void; onConfirm: () => void; onDismiss: () => void; onReset: () => void
 }) {
   const [splitting, setSplitting] = useState<number[] | null>(null)
   // Lead photo: the best kept shot (Phase 6 selection), else the representative.
@@ -322,7 +424,7 @@ function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect,
         <span className="text-[12px] text-muted">{formatBytes(totalBytes)}{g.metrics.timeSpanSec != null && ` · ${Math.round(g.metrics.timeSpanSec)}s apart`}{g.metrics.maxPhashDistance != null && ` · max diff ${g.metrics.maxPhashDistance}/64`}</span>
       </div>
       <div className="flex gap-4">
-        <button onClick={() => onFocus(rep.imageId)} className={cx('relative w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2 flex items-center justify-center', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
+        <button onClick={() => onOpen(rep.imageId)} title="Open large preview" className={cx('relative cursor-zoom-in w-[260px] aspect-[4/3] shrink-0 rounded-thumb overflow-hidden bg-bg border-2 flex items-center justify-center', focusId === rep.imageId ? 'border-primary' : 'border-transparent')}>
           <FaceFrame projectId={projectId} m={rep} faces={faces[rep.imageId] ?? []} className={rep.width && rep.height && rep.width < rep.height ? 'h-full' : 'w-full'} />
           <span className="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full bg-black/60 text-white flex items-center gap-1" title={rep.selection?.reason}><Crown className="size-3" />{keepWord}{rep.selection && !rep.selection.auto && ' · you'}</span>
           {rep.quality && <QualityChip q={rep.quality} className="absolute top-2 right-2" />}
@@ -332,7 +434,7 @@ function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect,
           <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2">
             {g.members.filter((m) => m.imageId !== rep.imageId).map((m) => (
               <div key={m.imageId} className={cx('group relative aspect-[4/3] rounded-thumb overflow-hidden bg-bg border-2', focusId === m.imageId ? 'border-primary' : 'border-transparent')}>
-                <button className="size-full" onClick={() => onFocus(m.imageId)} title={`${m.relPath}${m.exactOf ? '\nExact copy' : ''}${m.selection ? `\n${m.selection.reason}` : ''}`}>
+                <button className="size-full cursor-zoom-in" onClick={() => onOpen(m.imageId)} title={`Click to open large preview\n${m.relPath}${m.exactOf ? '\nExact copy' : ''}${m.selection ? `\n${m.selection.reason}` : ''}`}>
                   {m.hasThumb ? <img loading="lazy" src={thumbUrl(projectId, m.imageId)} alt={m.filename} className={cx('size-full object-cover', m.selection?.decision === 'reject' && 'opacity-45')} /> : <ImageIcon className="size-5 text-muted m-auto" />}
                 </button>
                 {m.selection && m.selection.decision !== 'reject' && <span className={cx('absolute bottom-1 right-1 size-4 rounded-full flex items-center justify-center', m.selection.decision === 'keep' ? 'bg-success text-white' : 'bg-warning text-white')} title={m.selection.reason}>{m.selection.decision === 'keep' ? <Check className="size-3" /> : '?'}</span>}
