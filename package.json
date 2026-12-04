@@ -1,0 +1,40 @@
+{
+  "name": "pixvani",
+  "productName": "Pixvani",
+  "version": "0.1.0",
+  "description": "Pixvani — Your Moments. Your Choice. AI-powered local wedding photo selection & culling.",
+  "private": true,
+  "main": "out/main/index.js",
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run",
+    "test:engine": "engine/.venv/bin/python -m unittest discover -s engine/tests -v",
+    "engine:setup": "bash scripts/setup-engine.sh"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-vite": "^6.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "5.9",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  }
+}

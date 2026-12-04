@@ -1,0 +1,52 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { IPC, type PixvaniApi } from '@shared/contracts/ipc'
+
+const invoke = (ch: string, ...args: unknown[]) => ipcRenderer.invoke(ch, ...args)
+const listen = <T>(ch: string, cb: (v: T) => void) => {
+  const h = (_e: IpcRendererEvent, v: T) => cb(v)
+  ipcRenderer.on(ch, h)
+  return () => { ipcRenderer.removeListener(ch, h) }
+}
+
+// Narrow, typed bridge. No generic invoke/send is exposed to page scripts.
+const api: PixvaniApi = {
+  app: { info: () => invoke(IPC.appInfo) },
+  preferences: {
+    get: () => invoke(IPC.prefsGet),
+    set: (patch) => invoke(IPC.prefsSet, patch),
+    chooseHeroImage: () => invoke(IPC.prefsChooseHero),
+    clearHeroImage: () => invoke(IPC.prefsClearHero)
+  },
+  dashboard: { stats: () => invoke(IPC.dashboardStats) },
+  projects: {
+    list: (opts) => invoke(IPC.projectsList, opts),
+    get: (id) => invoke(IPC.projectsGet, id),
+    create: (input) => invoke(IPC.projectsCreate, input),
+    rename: (id, name) => invoke(IPC.projectsRename, id, name),
+    setArchived: (id, archived) => invoke(IPC.projectsArchive, id, archived),
+    remove: (id) => invoke(IPC.projectsRemove, id),
+    openSourceFolder: (id) => invoke(IPC.projectsOpenSource, id),
+    openDestinationFolder: (id) => invoke(IPC.projectsOpenDest, id)
+  },
+  fs: {
+    pickFolder: (opts) => invoke(IPC.fsPickFolder, opts),
+    scanFolder: (p, r) => invoke(IPC.fsScanFolder, p, r),
+    validateDestination: (d, s) => invoke(IPC.fsValidateDest, d, s)
+  },
+  storage: {
+    volumes: () => invoke(IPC.storageVolumes),
+    onChanged: (cb) => listen(IPC.storageChanged, cb)
+  },
+  engine: {
+    status: () => invoke(IPC.engineStatus),
+    restart: () => invoke(IPC.engineRestart),
+    onStatus: (cb) => listen(IPC.engineStatusEvent, cb)
+  },
+  notifications: {
+    list: () => invoke(IPC.notificationsList),
+    markAllRead: () => invoke(IPC.notificationsMarkRead),
+    onNew: (cb) => listen(IPC.notificationsNew, cb)
+  }
+}
+
+contextBridge.exposeInMainWorld('pixvani', api)

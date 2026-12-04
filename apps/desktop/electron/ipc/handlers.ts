@@ -1,0 +1,181 @@
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { copyFile, mkdir, rm } from 'node:fs/promises'
+import path from 'node:path'
+import { z } from 'zod'
+import { IPC } from '@shared/contracts/ipc'
+import type { AppNotification, Result } from '@shared/types'
+import type { Db } from '../../../../database/connection'
+import { getPreferences, setPreferences } from '../../../../database/repositories/preferences'
+import {
+  createProject, getProject, listProjects, removeProject, renameProject, setProjectArchived
+} from '../../../../database/repositories/projects'
+import { getDashboardStats } from '../../../../database/repositories/stats'
+import { addNotification, listNotifications, markAllNotificationsRead } from '../../../../database/repositories/notifications'
+import { AuthorizedRoots } from '../services/paths'
+import { scanFolder } from '../services/folderScan'
+import { validateDestination } from '../services/destination'
+import { listVolumes, volumeFor } from '../services/storage'
+import type { EngineManager } from '../services/engine'
+import * as v from './validators'
+
+export interface HandlerContext {
+  db: Db
+  engine: EngineManager
+  roots: AuthorizedRoots
+  mediaDir: string
+  isTrustedSender: (e: IpcMainInvokeEvent) => boolean
+  dbPath: string
+}
+
+export function broadcast(channel: string, payload: unknown) {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload)
+}
+
+export function registerHandlers(ctx: HandlerContext) {
+  const { db, engine, roots } = ctx
+
+  const handle = <A extends unknown[], T>(channel: string, fn: (...args: A) => Promise<T> | T) => {
+    ipcMain.handle(channel, async (event, ...args): Promise<Result<T>> => {
+      if (!ctx.isTrustedSender(event)) return { ok: false, error: 'Untrusted sender' }
+      try {
+        return { ok: true, data: await fn(...(args as A)) }
+      } catch (e) {
+        const msg = e instanceof z.ZodError ? e.issues.map((i) => i.message).join('; ') : (e as Error).message
+        return { ok: false, error: msg }
+      }
+    })
+  }
+
+  const notify = (level: AppNotification['level'], title: string, body: string | null = null) => {
+    const n = addNotification(db, level, title, body)
+    broadcast(IPC.notificationsNew, n)
+    return n
+  }
+
+  // Paths already stored in projects were authorised when the project was created.
+  for (const p of listProjects(db, { includeArchived: true })) {
+    for (const s of p.sources) void roots.add(s.path)
+    void roots.add(p.destinationPath)
+  }
+  const prefs0 = getPreferences(db)
+  if (prefs0.defaultSourceFolder) void roots.add(prefs0.defaultSourceFolder)
+  if (prefs0.defaultDestinationFolder) void roots.add(prefs0.defaultDestinationFolder)
+
+  handle(IPC.appInfo, () => {
+    const sqlite = (db.prepare('SELECT sqlite_version() v').get() as { v: string }).v
+    return {
+      version: app.getVersion(), electron: process.versions.electron, node: process.versions.node, sqlite,
+      platform: process.platform, arch: process.arch, userDataPath: app.getPath('userData'), databasePath: ctx.dbPath
+    }
+  })
+
+  handle(IPC.prefsGet, () => getPreferences(db))
+  handle(IPC.prefsSet, async (patch: unknown) => {
+    const p = v.preferencesPatch.parse(patch)
+    if (p.defaultSourceFolder) await roots.assert(p.defaultSourceFolder)
+    if (p.defaultDestinationFolder) await roots.assert(p.defaultDestinationFolder)
+    return setPreferences(db, p)
+  })
+  handle(IPC.prefsChooseHero, async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const opts = { title: 'Choose a hero banner photo', properties: ['openFile' as const], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (res.canceled || !res.filePaths[0]) return null
+    const src = res.filePaths[0]
+    await mkdir(ctx.mediaDir, { recursive: true })
+    const name = `hero-${Date.now()}${path.extname(src).toLowerCase()}`
+    await copyFile(src, path.join(ctx.mediaDir, name)) // copy: the user's original is never modified
+    const old = getPreferences(db).heroImagePath
+    if (old) await rm(path.join(ctx.mediaDir, path.basename(old)), { force: true })
+    return setPreferences(db, { heroImagePath: name })
+  })
+  handle(IPC.prefsClearHero, async () => {
+    const old = getPreferences(db).heroImagePath
+    if (old) await rm(path.join(ctx.mediaDir, path.basename(old)), { force: true })
+    return setPreferences(db, { heroImagePath: null })
+  })
+
+  handle(IPC.dashboardStats, () => getDashboardStats(db))
+
+  handle(IPC.projectsList, (opts?: unknown) => {
+    const o = z.object({ includeArchived: z.boolean().optional() }).optional().parse(opts)
+    return listProjects(db, { includeArchived: o?.includeArchived })
+  })
+  handle(IPC.projectsGet, (id: unknown) => {
+    const p = getProject(db, v.id.parse(id))
+    if (!p) throw new Error('Project not found')
+    return p
+  })
+  handle(IPC.projectsCreate, async (raw: unknown) => {
+    const input = v.createProjectInput.parse(raw)
+    const sources = await Promise.all(input.sources.map(async (s) => ({ ...s, path: await roots.assert(s.path) })))
+    const dest = await roots.assert(input.destinationPath)
+    const uniq = new Set(sources.map((s) => s.path))
+    if (uniq.size !== sources.length) throw new Error('The same source folder was added twice.')
+    const validation = await validateDestination(dest, sources.map((s) => s.path))
+    if (validation.problems.length) throw new Error(validation.problems.join(' '))
+    const volumes = await listVolumes()
+    const meta: Record<string, { volumePath: string | null; photoCount: number | null; totalBytes: number | null }> = {}
+    for (const s of sources) {
+      const scan = await scanFolder(s.path, { recursive: s.recursive, exclude: [dest] })
+      meta[s.path] = { volumePath: volumeFor(s.path, volumes), photoCount: scan.photoCount, totalBytes: scan.totalBytes }
+    }
+    const project = createProject(db, { ...input, sources, destinationPath: dest }, meta)
+    notify('success', `Project “${project.name}” created`, `${project.totalPhotos.toLocaleString()} photos found in ${sources.length} source folder(s).`)
+    return project
+  })
+  handle(IPC.projectsRename, (id: unknown, name: unknown) => renameProject(db, v.id.parse(id), z.string().trim().min(1).max(120).parse(name)))
+  handle(IPC.projectsArchive, (id: unknown, archived: unknown) => setProjectArchived(db, v.id.parse(id), z.boolean().parse(archived)))
+  handle(IPC.projectsRemove, (id: unknown) => {
+    const p = getProject(db, v.id.parse(id))
+    if (!p) throw new Error('Project not found')
+    removeProject(db, p.id)
+    notify('info', `Project “${p.name}” removed from Pixvani`, 'Your original photographs were not touched.')
+    return true as const
+  })
+  const openPath = async (p: string) => {
+    const err = await shell.openPath(p)
+    if (err) throw new Error(err)
+    return true as const
+  }
+  handle(IPC.projectsOpenSource, async (id: unknown) => {
+    const p = getProject(db, v.id.parse(id))
+    if (!p?.sources[0]) throw new Error('Project not found')
+    return openPath(p.sources[0].path)
+  })
+  handle(IPC.projectsOpenDest, async (id: unknown) => {
+    const p = getProject(db, v.id.parse(id))
+    if (!p) throw new Error('Project not found')
+    return openPath(p.destinationPath)
+  })
+
+  handle(IPC.fsPickFolder, async (raw: unknown) => {
+    const o = v.pickFolderOpts.parse(raw)
+    const win = BrowserWindow.getFocusedWindow()
+    const props: ('openDirectory' | 'createDirectory')[] = ['openDirectory']
+    if (o.createDirectory) props.push('createDirectory')
+    const opts = { title: o.title, defaultPath: o.defaultPath, properties: props, buttonLabel: 'Select Folder' }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (res.canceled || !res.filePaths[0]) return null
+    return roots.add(res.filePaths[0])
+  })
+  handle(IPC.fsScanFolder, async (p: unknown, recursive: unknown) => {
+    const dir = await roots.assert(v.absPath.parse(p))
+    return scanFolder(dir, { recursive: z.boolean().parse(recursive) })
+  })
+  handle(IPC.fsValidateDest, async (dest: unknown, sources: unknown) => {
+    const d = await roots.assert(v.absPath.parse(dest))
+    const s = await Promise.all(z.array(v.absPath).max(20).parse(sources).map((x) => roots.assert(x)))
+    return validateDestination(d, s)
+  })
+
+  handle(IPC.storageVolumes, () => listVolumes())
+
+  handle(IPC.engineStatus, () => engine.getStatus())
+  handle(IPC.engineRestart, () => engine.restart())
+
+  handle(IPC.notificationsList, () => listNotifications(db))
+  handle(IPC.notificationsMarkRead, () => { markAllNotificationsRead(db); return true as const })
+
+  return { notify }
+}

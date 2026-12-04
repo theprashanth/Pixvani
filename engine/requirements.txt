@@ -1,0 +1,4 @@
+# Pixvani local AI engine — Phase 1 core dependencies (all permissive licenses)
+numpy>=2.0          # BSD-3-Clause
+pillow>=11.0        # MIT-CMU (HPND)
+opencv-python-headless>=4.10  # Apache-2.0

@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "lib": ["ES2023"],
+    "paths": { "@shared/*": ["./shared/*"] }
+  },
+  "include": ["electron.vite.config.ts", "vitest.config.ts", "apps/desktop/electron/**/*", "apps/desktop/preload/**/*", "shared/**/*", "database/**/*", "tests/**/*"]
+}

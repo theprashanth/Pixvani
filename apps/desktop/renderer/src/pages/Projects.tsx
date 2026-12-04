@@ -1,0 +1,81 @@
+import { FolderOpen, FolderPlus, ImageIcon, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { SELECTION_MODES } from '@shared/constants'
+import type { Project } from '@shared/types'
+import { Header } from '../components/Header'
+import { Button, Card, EmptyState, StatusBadge } from '../components/ui'
+import { ProjectActionsMenu } from '../components/ProjectActions'
+import { useApp } from '../stores/app'
+import { api, call } from '../services/api'
+import { cx, formatBytes, formatCount, formatDate } from '../lib/format'
+
+export function Projects() {
+  const { pageParams, navigate, toast, projects: active } = useApp()
+  const [showArchived, setShowArchived] = useState(false)
+  const [all, setAll] = useState<Project[] | null>(null)
+  const [selected, setSelected] = useState<number | null>(pageParams.projectId ?? null)
+
+  const load = () => call(api().projects.list({ includeArchived: showArchived })).then(setAll).catch((e) => toast('error', (e as Error).message))
+  useEffect(() => { void load() }, [showArchived, active]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const list = all ?? []
+  const current = list.find((p) => p.id === selected) ?? list[0] ?? null
+
+  return (
+    <div className="animate-page pb-8">
+      <Header title="Projects" subtitle="All your event collections" actions={<Button icon={<Plus className="size-4" />} onClick={() => navigate('new-project')}>New Project</Button>} />
+      <label className="flex items-center gap-2 text-[13px] text-fg-2 mb-4 w-fit cursor-pointer">
+        <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--px-primary)]" />Show archived projects
+      </label>
+      {all && list.length === 0 ? (
+        <Card className="p-6"><EmptyState icon={<FolderPlus />} title="No projects yet" body="Connect your SSD or select a folder to begin finding your best photographs." action={<Button onClick={() => navigate('new-project')}>Create First Project</Button>} /></Card>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
+          <Card className="p-2">
+            <ul>
+              {list.map((p) => (
+                <li key={p.id} onClick={() => setSelected(p.id)} className={cx('flex items-center gap-4 p-3 rounded-xl cursor-pointer', current?.id === p.id ? 'bg-primary-soft' : 'hover:bg-bg')}>
+                  <div className="w-[84px] h-[52px] rounded-thumb bg-primary-soft text-primary/60 flex items-center justify-center shrink-0 border border-line"><ImageIcon className="size-5" /></div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[15px] font-semibold truncate">{p.name}{p.archived && <span className="ml-2 text-[11px] text-muted font-normal">Archived</span>}</div>
+                    <div className="text-[13px] text-fg-2">{p.eventType} · {formatDate(p.eventDate ?? p.createdAt)} · {formatCount(p.totalPhotos)} photos</div>
+                  </div>
+                  <StatusBadge status={p.status} />
+                  <div onClick={(e) => e.stopPropagation()}><ProjectActionsMenu project={p} onChanged={() => void load()} /></div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          {current && (
+            <Card className="p-5 text-[13px]">
+              <h3 className="text-[17px] font-semibold mb-1" data-selectable>{current.name}</h3>
+              <div className="mb-4"><StatusBadge status={current.status} /></div>
+              <dl className="grid grid-cols-[120px_1fr] gap-y-2">
+                <dt className="text-fg-2">Event</dt><dd>{current.eventType}{current.eventDate && ` · ${formatDate(current.eventDate)}`}</dd>
+                <dt className="text-fg-2">Created</dt><dd>{formatDate(current.createdAt)}</dd>
+                <dt className="text-fg-2">Photos</dt><dd>{formatCount(current.totalPhotos)} found · {formatCount(current.selectedPhotos)} selected</dd>
+                <dt className="text-fg-2">Mode</dt><dd>{SELECTION_MODES.find((m) => m.id === current.selectionMode)?.label}</dd>
+                <dt className="text-fg-2">Destination</dt><dd className="break-all" data-selectable>{current.destinationPath}</dd>
+                {current.notes && <><dt className="text-fg-2">Notes</dt><dd className="whitespace-pre-wrap" data-selectable>{current.notes}</dd></>}
+              </dl>
+              <h4 className="font-semibold mt-5 mb-2">Source folders</h4>
+              <ul className="space-y-2">
+                {current.sources.map((s) => (
+                  <li key={s.id} className="rounded-lg border border-line p-3">
+                    <div className="break-all" data-selectable>{s.path}</div>
+                    <div className="text-fg-2 mt-0.5">{formatCount(s.photoCount)} photos · {formatBytes(s.totalBytes)} · {s.recursive ? 'with subfolders' : 'top level only'}</div>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex gap-2 mt-5">
+                <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => call(api().projects.openSourceFolder(current.id)).catch((e) => toast('error', e.message))}>Source</Button>
+                <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => call(api().projects.openDestinationFolder(current.id)).catch((e) => toast('error', e.message))}>Destination</Button>
+              </div>
+              <p className="mt-4 text-[12px] text-muted">AI processing for this project becomes available with the scanning & analysis pipeline (Phase 2–6).</p>
+            </Card>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

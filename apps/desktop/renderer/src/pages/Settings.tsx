@@ -1,0 +1,117 @@
+import { CircleCheck, CircleX, FolderOpen, RefreshCw } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { DEFAULT_QUALITY_WEIGHTS, SELECTION_MODES } from '@shared/constants'
+import type { AppInfo, ThemePreference } from '@shared/types'
+import { Header } from '../components/Header'
+import { Button, Card, Toggle, inputCls } from '../components/ui'
+import { useApp } from '../stores/app'
+import { api, call } from '../services/api'
+import { cx } from '../lib/format'
+
+function Section({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
+  return (
+    <Card className="p-6">
+      <h2 className="text-[17px] font-semibold mb-1">{title}</h2>
+      {note && <p className="text-[12px] text-muted mb-3">{note}</p>}
+      <div className="mt-3 space-y-4">{children}</div>
+    </Card>
+  )
+}
+function Row({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  return (
+    <div className="grid grid-cols-[220px_1fr] items-center gap-4">
+      <div><div className="text-[14px]">{label}</div>{hint && <div className="text-[12px] text-muted">{hint}</div>}</div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}
+
+export function Settings() {
+  const { prefs, updatePrefs, engine, toast } = useApp()
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [studio, setStudio] = useState(prefs?.studioName ?? '')
+  const [restarting, setRestarting] = useState(false)
+  useEffect(() => { call(api().app.info()).then(setInfo).catch(() => {}) }, [])
+  if (!prefs) return null
+
+  const pickDefault = async (key: 'defaultSourceFolder' | 'defaultDestinationFolder') => {
+    try {
+      const p = await call(api().fs.pickFolder({ title: key === 'defaultSourceFolder' ? 'Default source folder' : 'Default destination folder', createDirectory: key === 'defaultDestinationFolder' }))
+      if (p) await updatePrefs({ [key]: p })
+    } catch (e) { toast('error', (e as Error).message) }
+  }
+
+  return (
+    <div className="animate-page pb-8">
+      <Header title="Settings" subtitle="Preferences are stored locally on this Mac" />
+      <div className="flex flex-col gap-6 max-w-[960px]">
+        <Section title="General">
+          <Row label="Studio name" hint="Shown in the header">
+            <input className={inputCls} value={studio} maxLength={60} onChange={(e) => setStudio(e.target.value)} onBlur={() => studio.trim() && studio !== prefs.studioName && void updatePrefs({ studioName: studio.trim() })} />
+          </Row>
+          <Row label="Theme">
+            <div className="flex gap-2">
+              {(['light', 'dark', 'system'] as ThemePreference[]).map((t) => (
+                <button key={t} onClick={() => void updatePrefs({ theme: t })} className={cx('h-10 px-4 rounded-btn border text-[13px] capitalize', prefs.theme === t ? 'border-primary bg-primary-soft text-primary font-semibold' : 'border-line hover:border-primary/40')}>{t}</button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Default selection mode">
+            <select className={inputCls} value={prefs.defaultSelectionMode} onChange={(e) => void updatePrefs({ defaultSelectionMode: e.target.value as typeof prefs.defaultSelectionMode })}>
+              {SELECTION_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+          </Row>
+          {(['defaultSourceFolder', 'defaultDestinationFolder'] as const).map((k) => (
+            <Row key={k} label={k === 'defaultSourceFolder' ? 'Default source folder' : 'Default destination folder'}>
+              <div className="flex items-center gap-2">
+                <span className="flex-1 truncate text-[13px] text-fg-2" title={prefs[k] ?? ''}>{prefs[k] ?? 'Not set'}</span>
+                <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => void pickDefault(k)}>Choose…</Button>
+                {prefs[k] && <Button size="sm" variant="ghost" onClick={() => void updatePrefs({ [k]: null })}>Clear</Button>}
+              </div>
+            </Row>
+          ))}
+          <Row label="Dashboard banner"><Toggle checked={prefs.showHero} onChange={(v) => void updatePrefs({ showHero: v })} label="Show welcome banner" /></Row>
+          <Row label="Language"><span className="text-[13px] text-fg-2">English (more languages planned)</span></Row>
+        </Section>
+
+        <Section title="AI Engine" note="All analysis runs locally. No photo, face data or file path ever leaves this Mac.">
+          <Row label="Status">
+            <div className="flex items-center gap-3">
+              <span className={cx('text-[13px] font-semibold capitalize', engine?.state === 'ready' ? 'text-success' : engine?.state === 'error' ? 'text-error' : 'text-warning')}>{engine?.state ?? 'unknown'}</span>
+              <span className="text-[13px] text-fg-2 flex-1 truncate" title={engine?.message}>{engine?.message}</span>
+              <Button size="sm" variant="secondary" loading={restarting} icon={<RefreshCw className="size-4" />} onClick={async () => { setRestarting(true); try { await call(api().engine.restart()) } catch (e) { toast('error', (e as Error).message) } finally { setRestarting(false) } }}>Restart</Button>
+            </div>
+          </Row>
+          <Row label="Versions"><span className="text-[13px] text-fg-2">Engine {engine?.engineVersion ?? '—'} · Python {engine?.pythonVersion ?? '—'}</span></Row>
+          <Row label="Capabilities">
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(engine?.capabilities ?? {}).map(([k, ok]) => (
+                <span key={k} className={cx('inline-flex items-center gap-1 text-[12px] px-2 py-1 rounded-full border', ok ? 'border-success/30 text-success bg-success-bg' : 'border-line text-muted')}>
+                  {ok ? <CircleCheck className="size-3.5" /> : <CircleX className="size-3.5" />}{k.replace(/_/g, ' ')}
+                </span>
+              ))}
+            </div>
+          </Row>
+          <Row label="AI models" hint="Installed with later phases"><span className="text-[13px] text-fg-2">{engine?.requiredModels.length ? engine.requiredModels.map((m) => `${m.id}: ${m.installed ? 'installed' : 'missing'}`).join(', ') : 'No models are required by the stages built so far.'}</span></Row>
+          <Row label="Default quality weights" hint="Starting values, adjustable in Phase 5">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[13px]">
+              {Object.entries(DEFAULT_QUALITY_WEIGHTS).map(([k, v]) => <div key={k} className="flex justify-between"><span className="text-fg-2">{k.replace(/([A-Z])/g, ' $1').toLowerCase()}</span><span className="font-medium">{v}%</span></div>)}
+            </div>
+          </Row>
+        </Section>
+
+        <Section title="Storage & Privacy">
+          <Row label="Database"><span className="text-[13px] text-fg-2 break-all" data-selectable>{info?.databasePath ?? '—'}</span></Row>
+          <Row label="App data folder"><span className="text-[13px] text-fg-2 break-all" data-selectable>{info?.userDataPath ?? '—'}</span></Row>
+          <Row label="Caches" hint="Thumbnails, AI and face data"><span className="text-[13px] text-fg-2">No caches have been created yet. Clearing controls appear once analysis is available.</span></Row>
+        </Section>
+
+        <Section title="About">
+          <Row label="Pixvani"><span className="text-[13px]">Version {info?.version ?? '—'} — Your Moments. Your Choice.</span></Row>
+          <Row label="Runtime"><span className="text-[13px] text-fg-2">Electron {info?.electron} · Node {info?.node} · SQLite {info?.sqlite} · {info?.platform}/{info?.arch}</span></Row>
+          <Row label="Open-source"><span className="text-[13px] text-fg-2">Electron, React, Vite, Tailwind CSS, Zustand, Lucide (ISC), Zod, Inter (OFL), NumPy, OpenCV, Pillow. See docs/AI_MODELS.md for model licences.</span></Row>
+        </Section>
+      </div>
+    </div>
+  )
+}
