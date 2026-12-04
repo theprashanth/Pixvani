@@ -45,6 +45,8 @@ export const SCENE_MIN = 0.7
 export const SCENE_STRONG = 0.85
 /** Faces smaller than this (px) are background faces: too small to identify or to decide a grouping. */
 export const MIN_SIGNIFICANT_PX = 24
+/** A face is a main subject when its side is at least this share of the largest face in the photo. */
+export const MAIN_SUBJECT_RATIO = 0.5
 
 export function cosine(a: Float32Array, b: Float32Array): number {
   let s = 0
@@ -52,11 +54,11 @@ export function cosine(a: Float32Array, b: Float32Array): number {
   return s
 }
 
-/** Faces that should decide grouping: identifiable size and not tiny next to the main subjects. */
+/** Faces that should decide grouping: the main subjects (at least half the size of the largest face), not background guests. */
 export function significant(faces: FaceVec[]): FaceVec[] {
   if (faces.length === 0) return []
   const maxSide = Math.max(...faces.map((f) => Math.sqrt(f.w * f.h)))
-  return faces.filter((f) => f.sizePx >= MIN_SIGNIFICANT_PX && Math.sqrt(f.w * f.h) >= 0.35 * maxSide)
+  return faces.filter((f) => f.sizePx >= MIN_SIGNIFICANT_PX && Math.sqrt(f.w * f.h) >= MAIN_SUBJECT_RATIO * maxSide)
 }
 
 /** A face that might be missing from another frame because of occlusion or a turn, not because the person left. */

@@ -217,7 +217,7 @@ export interface DuplicateGroup {
   needsReview: boolean
   manual: boolean
   dismissed: boolean
-  metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean }
+  metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean; sequence?: boolean }
   members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null }[]
 }
 

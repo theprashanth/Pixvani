@@ -15,7 +15,7 @@
  *    distance is accepted, so a drifting burst is not split. The same checks apply inside the
  *    complete-linkage step, so groups cannot chain across families or moments.
  */
-import { compareFaces, cosine, SCENE_MIN, SCENE_STRONG, type FaceEvidence, type FaceVec } from './faces'
+import { compareFaces, cosine, significant, SCENE_MIN, SCENE_STRONG, type FaceEvidence, type FaceVec } from './faces'
 
 export interface DupItem {
   id: number
@@ -44,7 +44,7 @@ export interface DupGroup {
   confidence: number
   label: 'high' | 'medium' | 'low'
   needsReview: boolean
-  metrics: { maxPhashDistance: number; timeSpanSec: number | null; size: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean }
+  metrics: { maxPhashDistance: number; timeSpanSec: number | null; size: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean; sequence?: boolean }
 }
 
 /** Extra pHash distance accepted when the same people are in a strongly matching scene. */
@@ -92,6 +92,18 @@ function hv(it: DupItem): [number, number, number, number] {
 }
 const pd = (a: DupItem, b: DupItem) => { const x = hv(a), y = hv(b); return popcount32(x[0] ^ y[0]) + popcount32(x[1] ^ y[1]) }
 const dd = (a: DupItem, b: DupItem) => { const x = hv(a), y = hv(b); return popcount32(x[2] ^ y[2]) + popcount32(x[3] ^ y[3]) }
+
+/**
+ * Two separate camera frames (a burst), not one picture saved twice: same folder, same file-name prefix with a
+ * different frame number, captured within a few seconds. Such frames look pixel-identical at fingerprint
+ * resolution but are different shots, so they belong in a similar-shot group (pick the best), not "identical".
+ */
+export function distinctFrames(a: DupItem, b: DupItem): boolean {
+  if (a.captureMs == null || b.captureMs == null || Math.abs(a.captureMs - b.captureMs) > 5000) return false
+  const parse = (k: string) => { const m = /^(.*\/)?([^/]*?)(\d+)(\.[^./]+)$/.exec(k); return m ? { dir: m[1] ?? '', pre: m[2].toLowerCase(), n: Number(m[3]) } : null }
+  const x = parse(a.orderKey), y = parse(b.orderKey)
+  return !!x && !!y && x.dir === y.dir && x.pre === y.pre && x.n !== y.n
+}
 
 function sigMad(a: Uint8Array | null, b: Uint8Array | null): number {
   if (!a || !b || a.length !== b.length) return Infinity
@@ -161,7 +173,7 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
   // 2. Visually identical (different bytes)
   let pool = all.filter((i) => !absorbed.has(i.id))
   // Candidate components via union-find, then complete linkage: every pair in a set must be identical, so no chaining.
-  const isIdentical = (a: DupItem, b: DupItem) => pd(a, b) <= 2 && dd(a, b) <= 3 && sigMad(a.sig, b.sig) <= 3
+  const isIdentical = (a: DupItem, b: DupItem) => pd(a, b) <= 2 && dd(a, b) <= 3 && sigMad(a.sig, b.sig) <= 3 && !distinctFrames(a, b)
   const uf = new UnionFind()
   bandCandidates(pool, [16, 16, 16, 16], (a, b) => { if (isIdentical(a, b)) uf.union(a.id, b.id) })
   const comps = new Map<number, DupItem[]>()
@@ -245,7 +257,8 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
   }
 
   const usedAsSimilar = new Set<number>()
-  for (const c of clusters) {
+  const sequences = mergeMoments(clusters, pool.filter((x) => !clusters.some((c) => c.includes(x))), tComplete)
+  for (const { c, sequence } of sequences) {
     let maxPd = 0
     for (let i = 0; i < c.length; i++) for (let j = i + 1; j < c.length; j++) maxPd = Math.max(maxPd, pd(c[i], c[j]))
     const times = c.map((x) => x.captureMs).filter((t): t is number => t != null)
@@ -261,7 +274,9 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
       const ev = pairEvidence(c[i], c[j])
       if (ev.scene != null) minScene = minScene == null ? ev.scene : Math.min(minScene, ev.scene)
       if (ev.faces.verdict !== 'same') faceAware = false
-      if (ev.faces.unmatched > 0 || (ev.faces.verdict === 'unknown' && (c[i].faces?.length || c[j].faces?.length))) faceUncertain = true
+      // Uncertain only when evidence is genuinely missing or a crowd tolerance was needed; a single
+      // turned/occluded main face (already tolerated as weak) is normal in a burst.
+      if (ev.faces.crowd || (ev.faces.verdict === 'unknown' && (significant(c[i].faces ?? []).length || significant(c[j].faces ?? []).length))) faceUncertain = true
     }
     const analysed = c.every((x) => x.faces != null)
     let conf = 1 - maxPd / (tComplete + 1)
@@ -278,7 +293,7 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
       members.push({ id: x.id, phashDistance: pd(x, rep), exactOf: null })
       for (const cp of copiesOf.get(x.id) ?? []) members.push({ id: cp.id, phashDistance: hamming(byId.get(cp.id)!.phash, rep.phash), exactOf: cp.exactOf })
     }
-    groups.push({ kind: 'similar', representativeId: rep.id, members, confidence: conf, label, needsReview: label !== 'high', metrics: { maxPhashDistance: maxPd, timeSpanSec: span, size: members.length, faceAware: analysed && faceAware, people: analysed ? Math.max(...c.map((x) => x.faces!.length)) : undefined, minSceneSim: minScene, faceUncertain } })
+    groups.push({ kind: 'similar', representativeId: rep.id, members, confidence: conf, label, needsReview: label !== 'high', metrics: { maxPhashDistance: maxPd, timeSpanSec: span, size: members.length, sequence, faceAware: analysed && faceAware, people: analysed ? Math.max(...c.map((x) => x.faces!.length)) : undefined, minSceneSim: minScene, faceUncertain } })
   }
 
   // Exact / identical groups whose representative did not join a similar group
@@ -290,4 +305,55 @@ export function findDuplicateGroups(all: DupItem[], sensitivity: Sensitivity = '
     groups.push({ kind, representativeId: repId, members, confidence: kind === 'exact' ? 1 : 0.95, label: 'high', needsReview: false, metrics: { maxPhashDistance: Math.max(...members.map((m) => m.phashDistance)), timeSpanSec: null, size: members.length } })
   }
   return groups
+}
+
+/** A moment sequence ends after this pause between consecutive shots… */
+export const MOMENT_GAP_MS = 90_000
+/** …and never spans more than this, so a whole ritual cannot collapse into one huge group. */
+export const MOMENT_MAX_SPAN_MS = 5 * 60_000
+
+/**
+ * Joins consecutive similar-shot clusters (and ungrouped photos between them) into one "moment": the same main
+ * people in the same scene, shot without a long pause. Every photo of the result must be compatible with every
+ * other one (complete linkage): no face-set conflict, strong scene similarity, and, for photos without faces,
+ * a bounded pHash distance. A new main person, a different scene/angle, a pause > 90 s or a span > 5 min ends it.
+ */
+function mergeMoments(clusters: DupItem[][], singles: DupItem[], tComplete: number): { c: DupItem[]; sequence: boolean }[] {
+  const t = (x: DupItem) => x.captureMs!
+  // A pause ends a moment everywhere: first cut existing clusters at gaps longer than MOMENT_GAP_MS.
+  const pieces: DupItem[][] = []
+  for (const c of clusters.filter((c) => c.every((x) => x.captureMs != null))) {
+    let cur: DupItem[] = []
+    for (const x of [...c].sort((a, b) => t(a) - t(b) || a.id - b.id)) {
+      if (cur.length && t(x) - t(cur[cur.length - 1]) > MOMENT_GAP_MS) { pieces.push(cur); cur = [] }
+      cur.push(x)
+    }
+    pieces.push(cur)
+  }
+  const timed = [...pieces, ...singles.filter((x) => x.captureMs != null).map((x) => [x])]
+    .sort((a, b) => t(a[0]) - t(b[0]) || a[0].id - b[0].id)
+  const untimed = clusters.filter((c) => !c.every((x) => x.captureMs != null))
+  const compatible = (x: DupItem, y: DupItem) => {
+    const ev = pairEvidence(x, y)
+    if (ev.blocked || ev.faces.verdict === 'different' || ev.scene == null || ev.scene < SCENE_STRONG) return false
+    if (ev.faces.verdict === 'same') return true
+    const anyFaces = significant(x.faces ?? []).length > 0 || significant(y.faces ?? []).length > 0
+    return !anyFaces && pd(x, y) <= tComplete // venue/detail shots: scene and hash must both agree
+  }
+  const out: { c: DupItem[]; parts: number }[] = []
+  // Photographers alternate angles (close-up, wide, close-up…), so a burst may continue any moment that is still
+  // open (last shot ≤ MOMENT_GAP_MS ago), not only the most recent one. The most recently active match wins.
+  for (const next of timed) {
+    let home: { c: DupItem[]; parts: number } | undefined
+    for (let k = out.length - 1; k >= 0 && k >= out.length - 12; k--) {
+      const cur = out[k]
+      const end = Math.max(...cur.c.map(t)), start = Math.min(...cur.c.map(t))
+      const gap = t(next[0]) - end
+      if (gap > MOMENT_GAP_MS || t(next[next.length - 1]) - start > MOMENT_MAX_SPAN_MS) continue
+      if (cur.c.every((x) => next.every((y) => compatible(x, y)))) { home = cur; break }
+    }
+    if (home) { home.c.push(...next); home.parts++ }
+    else out.push({ c: [...next], parts: 1 })
+  }
+  return [...out.filter((o) => o.c.length > 1).map((o) => ({ c: o.c, sequence: o.parts > 1 })), ...untimed.map((c) => ({ c, sequence: false }))]
 }

@@ -353,6 +353,10 @@ export class ProcessingManager extends EventEmitter {
    */
   private async analyzeFaces(project: Project, elapsed: () => number) {
     const c = this.current!
+    // A RAW file with a JPEG twin is the same shot: grouping already uses the JPEG, so analysing the RAW is wasted work.
+    const skipped = Number(this.db.prepare(`UPDATE images SET face_status = 'skipped' WHERE project_id = ? AND face_status = 'pending' AND is_raw = 1
+      AND EXISTS (SELECT 1 FROM images j WHERE j.project_id = images.project_id AND j.companion_key = images.companion_key AND j.is_raw = 0 AND j.meta_status != 'missing')`).run(project.id).changes)
+    if (skipped) this.log(project.id, 'info', `${skipped.toLocaleString('en-IN')} RAW file(s) share a shot with a JPEG; faces are read from the JPEG.`)
     const pending = (this.db.prepare("SELECT COUNT(*) n FROM images WHERE project_id = ? AND meta_status = 'done' AND face_status = 'pending'").get(project.id) as { n: number }).n
     this.emitProgress({ stage: 'faces', processed: 0, total: pending, failed: 0, ratePerSec: null, etaMs: null })
     if (pending > 0) {

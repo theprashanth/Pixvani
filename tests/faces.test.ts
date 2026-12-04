@@ -169,6 +169,39 @@ describe('Phase 4 grouping', () => {
     expect(findDuplicateGroups(mixed).filter((x) => x.kind === 'similar')).toHaveLength(0)
   })
 
+  it('a ritual shot as several short bursts becomes one moment; a new main person or a long pause ends it', () => {
+    const P = [person(), person(), person()], sc = scene()
+    const bg = () => face(person(), 5, { w: 0.02, h: 0.03, sizePx: 30 }) // a guest passing in the background
+    let h = randHash(1200)
+    const shots: DupItem[] = []
+    for (let i = 0; i < 12; i++) { // 12 frames over ~2 minutes, pHash drifting far beyond the burst limit
+      shots.push(photo(h, t0 + i * 10_000, [...P.map((p, j) => face(p, j)), ...(i % 3 === 0 ? [bg()] : [])], sceneShot(sc)))
+      h = flip(h, [(i * 5) % 64, (i * 5 + 1) % 64, (i * 5 + 2) % 64])
+    }
+    const g = findDuplicateGroups(shots).filter((x) => x.kind === 'similar')
+    expect(g).toHaveLength(1)
+    expect(g[0].members).toHaveLength(12)
+    expect(g[0].metrics.faceUncertain).toBeFalsy() // background guests do not make the face check uncertain
+    // A newcomer among the main people starts a new moment, even seconds later
+    const newcomer = person()
+    const joined = Array.from({ length: 3 }, (_, i) => photo(flip(h, [i]), t0 + 125_000 + i * 2000, [...P.map((p, j) => face(p, j)), face(newcomer, 3)], sceneShot(sc)))
+    // A pause of several minutes also starts a new moment
+    const later = Array.from({ length: 3 }, (_, i) => photo(flip(h, [i + 30]), t0 + 600_000 + i * 2000, P.map((p, j) => face(p, j)), sceneShot(sc)))
+    const all = findDuplicateGroups([...shots, ...joined, ...later]).filter((x) => x.kind === 'similar')
+    expect(groupsOf(all, [shots, joined, later]).sort()).toEqual([[0, 0, 3], [0, 3, 0], [12, 0, 0]])
+  })
+
+  it('burst frames from the camera are similar shots, not copies; a re-saved copy is still "identical"', () => {
+    const h = randHash(1300)
+    const a: DupItem = { ...photo(h, t0, [], null), orderKey: 'DCIM/NLN09744.JPG', sig: new Uint8Array(256).fill(90) }
+    const b: DupItem = { ...photo(h, t0 + 400, [], null), orderKey: 'DCIM/NLN09745.JPG', sig: new Uint8Array(256).fill(90) }
+    const copy: DupItem = { ...photo(h, t0, [], null), orderKey: 'export/NLN09744 copy.jpg', sig: new Uint8Array(256).fill(90), pixels: 1e6 }
+    const g1 = findDuplicateGroups([a, b])
+    expect(g1.map((x) => x.kind)).toEqual(['similar'])
+    const g2 = findDuplicateGroups([a, copy])
+    expect(g2.map((x) => x.kind)).toEqual(['identical'])
+  })
+
   it('photos without faces still group by hashes and scene (landscapes, details)', () => {
     const h = randHash(1000), sc = scene()
     const a = photo(h, t0, [], sceneShot(sc)), b = photo(flip(h, [1, 2]), t0 + 2000, [], sceneShot(sc))
