@@ -135,3 +135,9 @@ Most misses are downcast gazes that the blink score rates as open. Next: add `ey
 - **Worst face:** the softest measurable main face (with 2+ faces) is compared with the best shot's softest face, 6 points per halving, so one sharp face cannot hide a blurred one.
 - **Coverage:** every score reports main faces, faces with readable eyes, and a confidence (high ≥ 70% read, medium ≥ 40%, low below; scene = high). Shown in Selections details and the chip tooltip.
 - **Effect:** agreement with the user's round-2 labels 72% → 77% (24/31). Best pick changed in 10/96 groups (10060220) and 76/349 (10160220). In 25 of those, the new best has one more partly closed eye reading, all within 2–5 points (tie-breaker range).
+
+### Phase 5: ritual profile (2026-12-04)
+- Closed-eye readings are bimodal in look-down: true blinks at ~0, downcast gazes 0.4–0.9 (gap 0.1–0.3), so a look-down cut at 0.35 separates them.
+- Tried: a shot group is a "ritual" when on average ≥ 50% of main faces with readable eyes look down; there, downcast gazes are not counted as closed (real blinks still are) and smiles are ignored. It flagged 31/96 groups (10060220) and 72/349 (10160220).
+- Result: agreement with the user's labels fell 77% → 71%; on labelled pairs in "ritual" groups only 5/10. By eye, the flipped pairs were the entrance procession (dancers looking down at their lamps), where the user picked the shot with more faces up and visible.
+- **Adopted on the user's decision (2026-12-04): forgive downcast gazes in rituals**, although the labels leaned the other way. Known cost: processions where people look down at lamps are also detected as rituals. A better "ritual" signal (couple labels, scene/moment cue) would narrow it.

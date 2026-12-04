@@ -114,4 +114,18 @@ describe('quality scoring (relative within a shot group)', () => {
     const scene = scoreGroup([photo(1, []), photo(2, [], { sharpness: 900 })])
     expect(scene.get(1)!.confidence).toBe('high')
   })
+
+  it('ritual: when most people look down, a downcast gaze is not closed eyes, but a real blink still is', () => {
+    const down = (o: Partial<QFace> = {}) => face({ lookDown: 0.7, ...o })
+    const shut = { blinkLeft: 0.8, blinkRight: 0.8 }
+    const s = scoreGroup([photo(1, [down(), down(), down()]), photo(2, [down(shut), down(), down()])])
+    expect(s.get(1)!.profile).toBe('ritual')
+    expect(s.get(2)!.eyesClosed).toBe(0)
+    const blink = scoreGroup([photo(1, [down(), down(), down()]), photo(2, [down(), down(), face(shut)])])
+    expect(blink.get(2)!.eyesClosed).toBe(1)
+    // not a ritual: one person looking down with eyes shut still counts
+    const posed = scoreGroup([photo(1, [face(), face(), face()]), photo(2, [down(shut), face(), face()])])
+    expect(posed.get(1)!.profile).toBe('people')
+    expect(posed.get(2)!.eyesClosed).toBe(1)
+  })
 })

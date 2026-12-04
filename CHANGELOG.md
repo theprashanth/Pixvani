@@ -37,3 +37,5 @@
 - Eyes of small faces (under 64 px in the analysis copy, e.g. wide group photos) are read from the full-resolution original. Migration 007 adds `faces.eye_px` and re-measures affected photos; the scorer trusts eyes from 48 px. 40-person group photos are now scored on closed eyes instead of as "scene"; false "closed" readings on small faces fell by more than half.
 - `quality-pairs.mjs score` finds labelled pairs by their photos, so labels survive re-grouping (group ids change).
 - Scoring adds smiles, "face turned away or hidden", the softest face, and coverage/confidence per score. New weights "Facing the camera" and "Smiles" (presets updated; saved weights get defaults for new aspects). Label agreement 72% → 77%.
+- Ritual profile: when most people look down across a group's shots, downcast gazes are not counted as closed eyes and smiles are ignored (user decision).
+- Settings: 'Group photos' preset and weights shown as percentages.
