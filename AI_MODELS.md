@@ -146,3 +146,9 @@ Most misses are downcast gazes that the blink score rates as open. Next: add `ey
 - YuNet detection confidence checked by eye on frontal faces with eyes found: ~0.95 = clean; 0.6–0.8 = a face behind another head, a hand across it, cut by the frame edge, plus a deity statue detected as a face (in every shot of its group, so it cancels).
 - Term: per main face ≥ 24 px whose eyes were found, coverage ramps from confidence 0.9 (clear) to 0.65 (fully counted), relative to the best shot, 4 points per person, under the renamed "Faces visible & facing camera" weight (`pose`).
 - Effect: best pick changed in 1/96 and 4/349 groups (near-identical posed shots, 2–5 point gaps). Label agreement stays 77% (23/30).
+
+### Phase 5: motion blur checked, no separate measurement (2026-12-04)
+- Prototype: structure-tensor anisotropy of gradients (directional smear) on face crops and on each photo's sharpest 10% of tiles (10160220, 1,368 group photos, 2 min). Median 0.07, p95 0.24.
+- By eye, neither the biggest face-sharpness gaps nor the biggest anisotropy gaps within shot groups show motion blur. The couple is crisp in both shots; the gaps come from out-of-focus people in front of or behind the couple, small crowd faces, and a statue. Anisotropy does not separate sharp from soft faces (faces have directional structure themselves: 0.22–0.32 sharp vs 0.25–0.29 blurred).
+- Decision: no motion-blur metric. Overall and face sharpness already rank these shots. Revisit if a real motion-blurred set turns up.
+- Side finding: out-of-focus bystanders near the couple's size count as main faces, so they can trigger "Softest face less sharp". Knowing who the couple and family are (reference photos) would let them be ignored.
