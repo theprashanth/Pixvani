@@ -1,6 +1,6 @@
-import { Ban, Check, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { Ban, Check, Clock, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
+import type { DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
 import { useApp } from '../stores/app'
@@ -8,7 +8,7 @@ import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
 import { isRunning, thumbUrl } from '../lib/progress'
 
-type Filter = GroupKind | 'review' | 'dismissed'
+type Filter = GroupKind | 'review' | 'dismissed' | 'moments'
 const KIND_LABEL: Record<GroupKind, string> = { exact: 'Exact duplicates', identical: 'Visually identical', similar: 'Similar shots' }
 const KIND_HELP: Record<GroupKind, string> = {
   exact: 'Byte-for-byte identical files (same SHA-256). One copy is kept.',
@@ -36,6 +36,7 @@ export function Selections() {
   const [showFaces, setShowFaces] = useState(true)
   const [mergeSel, setMergeSel] = useState<number[]>([])
   const [clearFaces, setClearFaces] = useState(false)
+  const [moments, setMoments] = useState<Moment[]>([])
   const prefs = useApp((s) => s.prefs)
   const updatePrefs = useApp((s) => s.updatePrefs)
   const locked = isRunning(progress) && progress?.projectId === projectId
@@ -43,6 +44,14 @@ export function Selections() {
   const load = useCallback(async (append = false) => {
     if (!projectId) return
     const px = api()
+    if (filter === 'moments') {
+      const offset = append ? moments.length : 0
+      const [s, ms] = await Promise.all([call(px.groups.summary(projectId)), call(px.moments.list(projectId, { offset, limit: PAGE }))])
+      setSummary(s); setGroups([])
+      setMoments(append ? [...moments, ...ms] : ms)
+      setMore(ms.length === PAGE)
+      return
+    }
     const kind = filter === 'dismissed' ? undefined : filter
     const offset = append ? groups.length : 0
     const [s, g] = await Promise.all([call(px.groups.summary(projectId)), call(px.groups.list(projectId, { kind, offset, limit: PAGE }))])
@@ -55,7 +64,7 @@ export function Selections() {
     setFaces((f) => (append ? { ...f, ...fm } : fm))
     setFaceSummary(fs)
     setPeople(pp)
-  }, [projectId, filter, groups])
+  }, [projectId, filter, groups, moments])
 
   useEffect(() => { void load(false).catch((e) => toast('error', e.message)) }, [projectId, filter]) // eslint-disable-line react-hooks/exhaustive-deps
   // Open on "Needs review" only when something needs review; otherwise on the first category with groups.
@@ -99,7 +108,8 @@ export function Selections() {
     { key: 'review', label: 'Needs review', icon: <TriangleAlert />, n: summary?.needsReview },
     { key: 'exact', label: 'Exact duplicates', icon: <Copy />, n: summary?.exact.groups, sub: summary ? `${formatCount(summary.exact.photos)} photos` : undefined },
     { key: 'identical', label: 'Visually identical', icon: <Layers />, n: summary?.identical.groups, sub: summary ? `${formatCount(summary.identical.photos)} photos` : undefined },
-    { key: 'similar', label: 'Similar shots', icon: <Sparkles />, n: summary?.similar.groups, sub: summary ? `${formatCount(summary.similar.photos)} photos` : undefined }
+    { key: 'similar', label: 'Similar shots', icon: <Sparkles />, n: summary?.similar.groups, sub: summary ? `${formatCount(summary.similar.photos)} photos` : undefined },
+    { key: 'moments', label: 'Moments', icon: <Clock />, n: summary?.moments, sub: 'Ritual steps & scenes' }
   ]
 
   return (
@@ -175,7 +185,8 @@ export function Selections() {
               <button className="flex items-center gap-1 text-primary font-medium" onClick={() => { const u = lastAction; setLastAction(null); void apply('Undone', async () => { await u.undo(); return true as const }) }}><Undo2 className="size-4" />Undo</button>
             </Card>
           )}
-          {filter !== 'review' && filter !== 'dismissed' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
+          {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
+          {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
               <Combine className="size-4 text-primary" /><span className="flex-1">{mergeSel.length} group(s) selected</span>
@@ -183,7 +194,9 @@ export function Selections() {
               <Button size="sm" disabled={mergeSel.length < 2 || locked || busy} onClick={() => { const ids = mergeSel; setMergeSel([]); void apply('Groups merged', async () => { await call(px.groups.merge(ids)); return true as const }) }}>Merge into one group</Button>
             </Card>
           )}
-          {groups.length === 0 ? (
+          {filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
+            : moments.map((m) => <MomentCard key={m.id} m={m} projectId={projectId} />))
+          : groups.length === 0 ? (
             <Card className="p-6"><EmptyState icon={<Check />} title={filter === 'review' ? 'No groups need review' : 'No groups here'}
               body={filter === 'review' ? 'Every group was identified with high confidence or has been reviewed.' : 'Pixvani did not find any groups of this kind.'} /></Card>
           ) : groups.map((g) => (
@@ -197,7 +210,7 @@ export function Selections() {
               onDismiss={() => void apply('Marked as not duplicates — all photos kept as unique', () => call(px.groups.dismiss(g.id, true)), () => call(px.groups.dismiss(g.id, false)))}
               onReset={() => void apply('Your edits were reset; the next grouping run may regroup these photos', async () => { await call(px.groups.reset(g.id)); return true as const })} />
           ))}
-          {more && <Button variant="secondary" onClick={() => void load(true)}>Load more groups</Button>}
+          {more && <Button variant="secondary" onClick={() => void load(true)}>{filter === 'moments' ? 'Load more moments' : 'Load more groups'}</Button>}
         </div>
 
         {/* Right panel */}
@@ -328,5 +341,36 @@ function PhotoDetails({ group, imageId, projectId, faces }: { group: DuplicateGr
         <dt className="text-fg-2">Quality score</dt><dd className="text-muted">Measured in Phase 5</dd>
       </dl>
     </div>
+  )
+}
+
+const GROUP_TINTS = ['border-primary', 'border-success', 'border-warning', 'border-error', 'border-fg-2']
+const hhmm = (t: string) => t.slice(11, 16)
+
+function MomentCard({ m, projectId }: { m: Moment; projectId: number }) {
+  const gids = [...new Set(m.photos.map((p) => p.groupId).filter((g): g is number => g != null))]
+  const singles = m.photos.filter((p) => p.groupId == null).length
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-2 flex-wrap mb-3">
+        <Clock className="size-4 text-primary" />
+        <span className="text-[14px] font-semibold">{hhmm(m.startTime)}{m.endTime.slice(0, 16) !== m.startTime.slice(0, 16) ? ` – ${hhmm(m.endTime)}` : ''}</span>
+        <span className="text-[12px] text-fg-2">{m.startTime.slice(0, 10)}</span>
+        <span className="text-[11px] px-2 py-0.5 rounded-full bg-bg">{m.photoCount} photos</span>
+        <span className="text-[11px] px-2 py-0.5 rounded-full bg-bg">{gids.length} shot group(s){singles ? ` · ${singles} single` : ''}</span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {m.photos.map((p) => {
+          const gi = p.groupId == null ? -1 : gids.indexOf(p.groupId)
+          return (
+            <div key={p.imageId} title={`${p.filename}${p.captureTime ? ' · ' + p.captureTime.slice(11, 19) : ''}${gi >= 0 ? `\nShot group ${gi + 1}${p.isGroupPick ? ' (preview pick)' : ''}` : '\nSingle photo'}`}
+              className={cx('relative w-[92px] aspect-[4/3] rounded-md overflow-hidden bg-bg border-2', gi >= 0 ? GROUP_TINTS[gi % GROUP_TINTS.length] : 'border-transparent')}>
+              {p.hasThumb ? <img loading="lazy" src={thumbUrl(projectId, p.imageId)} alt={p.filename} className="size-full object-cover" /> : <ImageIcon className="size-4 text-muted m-auto" />}
+              {gi >= 0 && <span className="absolute top-0.5 left-0.5 text-[9px] px-1 rounded bg-black/70 text-white flex items-center gap-0.5">{p.isGroupPick && <Crown className="size-2.5" />}{gi + 1}</span>}
+            </div>
+          )
+        })}
+      </div>
+    </Card>
   )
 }

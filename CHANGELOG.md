@@ -13,3 +13,8 @@
 
 ## 0.1.0 — 2026-12-04
 - Phase 1 foundation: Electron app shell, dashboard, new-project wizard, projects, settings, help; SQLite storage; secure IPC; Python engine worker; tests.
+
+### Moments (Phase 4 follow-up)
+- New Moments layer above shot groups: consecutive photos of one scene (scene cosine ≥ 0.80, gaps ≤ 90 s, span ≤ 5 min), e.g. one ritual step. Migration 005, `moments.list` IPC, Moments view in Selections with colour-coded shot groups.
+- Shot groups still split on every change of main faces, so each new set of people joining the couple keeps its own group and best shot; moments only collect them for review.
+- Real folder 10060220: 43 moments covering 314 photos (largest 22, typically 5–7 shot groups each).

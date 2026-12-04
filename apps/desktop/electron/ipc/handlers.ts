@@ -22,6 +22,7 @@ import { listJobEvents } from '../../../../database/repositories/jobs'
 import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGroups, removeFromGroup, resetGroup, setRepresentative, splitGroup, uniqueCount } from '../../../../database/repositories/groups'
 import { clearFacialData, faceStats, facesForImages, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
+import { listMoments, momentCount } from '../../../../database/repositories/moments'
 import { readdir, stat as fsStat } from 'node:fs/promises'
 import * as v from './validators'
 
@@ -212,7 +213,7 @@ export function registerHandlers(ctx: HandlerContext) {
 
   const dupSummary = (pid: number) => {
     const s = scanSummary(db, pid)
-    return { ...groupCounts(db, pid), unique: uniqueCount(db, pid), fingerprinted: s.fingerprinted, fingerprintPending: Math.max(0, s.done - s.fingerprinted) }
+    return { ...groupCounts(db, pid), moments: momentCount(db, pid), unique: uniqueCount(db, pid), fingerprinted: s.fingerprinted, fingerprintPending: Math.max(0, s.done - s.fingerprinted) }
   }
   const editable = (gid: unknown) => {
     const g = getGroup(db, v.id.parse(gid))
@@ -251,6 +252,7 @@ export function registerHandlers(ctx: HandlerContext) {
     return fresh(splitGroup(db, g.id, z.array(v.id).min(1).max(500).parse(ids)))
   })
 
+  handle(IPC.momentsList, (id: unknown, opts: unknown) => listMoments(db, v.id.parse(id), z.object({ offset: z.number().int().min(0), limit: z.number().int().min(1).max(100) }).parse(opts)))
   handle(IPC.facesSummary, (id: unknown) => faceStats(db, v.id.parse(id)))
   handle(IPC.facesForImages, (ids: unknown) => facesForImages(db, z.array(v.id).max(500).parse(ids)))
   handle(IPC.facesPeople, (id: unknown) => listPeople(db, v.id.parse(id)))

@@ -84,3 +84,6 @@
 - Grouping and person clustering run in a worker thread (`analysis/runner.ts`, built `groupingWorker.js`); unit tests use the same code in-process.
 
 **Next:** Phase 5 — quality analysis (eye openness, sharpness, expression).
+
+## Moments layer (done)
+Moments (time + scene) group ritual steps; shot groups inside stay per set of people (user rule: every new group of people with the couple is kept, pick best per set). Phase 6 will choose the best shot per shot group, not per moment.

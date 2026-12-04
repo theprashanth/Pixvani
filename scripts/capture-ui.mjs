@@ -25,6 +25,7 @@ app.on('browser-window-created', (_e, win) => {
       for (const p of pages) {
         await win.webContents.executeJavaScript(`[...document.querySelectorAll('aside button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(p)}))?.click()`)
         await sleep(700)
+        if (process.env.PIXVANI_AFTER) { await win.webContents.executeJavaScript(process.env.PIXVANI_AFTER); await sleep(2500) }
         const img = await win.webContents.capturePage()
         writeFileSync(path.join(shots, `${p.replace(/\W+/g, '_')}-${theme}.png`), img.toPNG())
       }

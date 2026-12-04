@@ -14,6 +14,7 @@ import { walkPhotos } from './folderScan'
 import { AnalysisRunner } from '../analysis/runner'
 import { groupCounts, loadDupItems, replaceAutoGroups } from '../../../../database/repositories/groups'
 import { getPreferences } from '../../../../database/repositories/preferences'
+import { loadMomentItems, replaceMoments } from '../../../../database/repositories/moments'
 import { loadClusterInput, saveFaceResults, writePersonClusters, type FaceResult } from '../../../../database/repositories/faces'
 
 /** Minimal engine surface used here (lets tests substitute a fake). */
@@ -409,8 +410,9 @@ export class ProcessingManager extends EventEmitter {
     const items = loadDupItems(this.db, projectId)
     const groups = await this.runner.group(items, sensitivity)
     replaceAutoGroups(this.db, projectId, groups)
+    const moments = replaceMoments(this.db, projectId, await this.runner.moments(loadMomentItems(this.db, projectId)))
     const n = groupCounts(this.db, projectId)
-    this.log(projectId, 'success', `Grouping (${sensitivity}) found ${n.exact.groups} exact-duplicate, ${n.identical.groups} visually-identical and ${n.similar.groups} similar-shot group(s); ${n.needsReview} need review. (${items.length.toLocaleString('en-IN')} photos, ${Date.now() - t} ms${this.runner.usesWorker ? ', worker thread' : ''})`)
+    this.log(projectId, 'success', `Grouping (${sensitivity}) found ${n.exact.groups} exact-duplicate, ${n.identical.groups} visually-identical and ${n.similar.groups} similar-shot group(s) in ${moments} moment(s); ${n.needsReview} need review. (${items.length.toLocaleString('en-IN')} photos, ${Date.now() - t} ms${this.runner.usesWorker ? ', worker thread' : ''})`)
     if (this.current?.projectId === projectId) this.emitProgress({ processed: items.length, total: items.length })
   }
 }

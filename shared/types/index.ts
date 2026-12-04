@@ -229,6 +229,7 @@ export interface DuplicateSummary {
   unique: number
   fingerprinted: number
   fingerprintPending: number
+  moments: number
 }
 
 export type PersonLabel = 'bride' | 'groom' | 'family' | 'friend' | 'relative'
@@ -243,3 +244,7 @@ export interface FaceSummary { analysed: number; pending: number; failed: number
 export interface ModelInfo { id: string; name: string; version: string; license: string; size: number; installed: boolean }
 
 export interface ModelInstallProgress { modelId: string; received: number; total: number; done: boolean; error: string | null }
+
+export interface MomentPhoto { imageId: number; filename: string; captureTime: string | null; hasThumb: boolean; faceCount: number | null; groupId: number | null; isGroupPick: boolean }
+/** Consecutive photos of one scene shot without a long pause (e.g. one ritual step). Contains shot groups and single photos. */
+export interface Moment { id: number; startTime: string; endTime: string; photoCount: number; groupCount: number; photos: MomentPhoto[] }

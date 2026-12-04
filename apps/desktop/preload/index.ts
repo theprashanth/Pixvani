@@ -69,6 +69,7 @@ const api: PixvaniApi = {
     merge: (ids) => invoke(IPC.groupsMerge, ids),
     split: (g, ids) => invoke(IPC.groupsSplit, g, ids)
   },
+  moments: { list: (id, opts) => invoke(IPC.momentsList, id, opts) },
   faces: {
     summary: (id) => invoke(IPC.facesSummary, id),
     forImages: (ids) => invoke(IPC.facesForImages, ids),

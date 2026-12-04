@@ -3,10 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { findDuplicateGroups, type DupGroup, type DupItem, type Sensitivity } from './duplicates'
 import { clusterPeople } from './faces'
+import { findMoments, type MomentItem } from './moments'
 
 export type WorkerTask =
   | { kind: 'group'; items: DupItem[]; sensitivity: Sensitivity }
   | { kind: 'cluster'; faces: Parameters<typeof clusterPeople>[0] }
+  | { kind: 'moments'; items: MomentItem[] }
 
 /**
  * Runs grouping/clustering in a worker thread when the built worker exists (the packaged/built app),
@@ -48,7 +50,7 @@ export class AnalysisRunner {
 
   private run<T>(task: WorkerTask): Promise<T> {
     if (!this.workerPath) {
-      return Promise.resolve((task.kind === 'group' ? findDuplicateGroups(task.items, task.sensitivity) : clusterPeople(task.faces)) as T)
+      return Promise.resolve(runTask(task) as T)
     }
     const seq = ++this.seq
     return new Promise<T>((resolve, reject) => {
@@ -59,6 +61,14 @@ export class AnalysisRunner {
 
   group(items: DupItem[], sensitivity: Sensitivity): Promise<DupGroup[]> { return this.run({ kind: 'group', items, sensitivity }) }
   cluster(faces: Parameters<typeof clusterPeople>[0]): Promise<number[]> { return this.run({ kind: 'cluster', faces }) }
+  moments(items: MomentItem[]): Promise<number[][]> { return this.run({ kind: 'moments', items }) }
 
   async close(): Promise<void> { await this.worker?.terminate(); this.worker = null }
+}
+
+/** Executes one task (shared by the worker thread and the in-process fallback). */
+export function runTask(task: WorkerTask): unknown {
+  if (task.kind === 'group') return findDuplicateGroups(task.items, task.sensitivity)
+  if (task.kind === 'cluster') return clusterPeople(task.faces)
+  return findMoments(task.items)
 }

@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel
 } from '../types'
 
 /**
@@ -83,6 +83,9 @@ export interface PixvaniApi {
     /** Moves the given photos into a new group of their own (both groups locked). */
     split(groupId: number, imageIds: number[]): Promise<Result<DuplicateGroup>>
   }
+  moments: {
+    list(projectId: number, opts: { offset: number; limit: number }): Promise<Result<Moment[]>>
+  }
   faces: {
     summary(projectId: number): Promise<Result<FaceSummary>>
     forImages(imageIds: number[]): Promise<Result<Record<number, FaceBox[]>>>
@@ -145,6 +148,7 @@ export const IPC = {
   groupsRegroup: 'groups:regroup',
   groupsMerge: 'groups:merge',
   groupsSplit: 'groups:split',
+  momentsList: 'moments:list',
   facesSummary: 'faces:summary',
   facesForImages: 'faces:forImages',
   facesPeople: 'faces:people',
