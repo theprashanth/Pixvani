@@ -4,7 +4,7 @@ import type { ReviewPhoto } from '@shared/types'
 import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
 import { cx, formatCount } from '../lib/format'
-import { thumbUrl } from '../lib/progress'
+import { photoSources, thumbUrl } from '../lib/progress'
 import { FIT, ZoomImage, type ZoomView } from './ZoomImage'
 
 /**
@@ -22,7 +22,6 @@ const TILE_W = 168, TILE_H = 126, GAP = 8
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' }, { key: 'keep', label: 'Kept' }, { key: 'reject', label: 'Left out' }, { key: 'review', label: 'To check' }, { key: 'favourite', label: 'Favourites' }
 ]
-export const origUrl = (imageId: number) => `pixvani-media://orig/${imageId}`
 const userChoice = (p: ReviewPhoto): Decision => (p.selection.auto ? null : (p.selection.decision as Decision))
 
 export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number; locked: boolean; onChanged?: () => void }) {
@@ -149,7 +148,7 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
       </div>
       <p className="text-[11px] text-muted">← → ↑ ↓ move · Space preview · P keep · X leave out · A automatic · F favourite · C compare · ⌘Z undo · ⇧⌘Z redo. Nothing is deleted.</p>
 
-      <div ref={scroller} onScroll={(e) => setBox((b) => ({ ...b, top: e.currentTarget.scrollTop }))} className="relative h-[calc(100vh-260px)] min-h-[360px] overflow-auto rounded-xl border border-line bg-card">
+      <div ref={scroller} onScroll={(e) => { const top = e.currentTarget.scrollTop; setBox((b) => ({ ...b, top })) }} className="relative h-[calc(100vh-260px)] min-h-[360px] overflow-auto rounded-xl border border-line bg-card">
         <div style={{ height: rows * (TILE_H + GAP) + GAP }} className="relative">
           {list.slice(first * cols, last * cols).map((p, k) => {
             const i = first * cols + k
@@ -208,11 +207,11 @@ function Big({ p, projectId, label, zoom, onZoom, keys }: { p: ReviewPhoto; proj
     <figure className="flex-1 min-w-0 flex flex-col items-center justify-center gap-2 m-0">
       <div className="relative flex-1 min-h-0 w-full">
         {/* Thumbnail first, then the original (JPEG/PNG/WebP) once it has loaded. Click, scroll or Z to zoom. */}
-        <ZoomImage thumbSrc={p.hasThumb ? thumbUrl(projectId, p.imageId) : undefined} fullSrc={p.previewable ? origUrl(p.imageId) : undefined} alt={p.filename}
+        <ZoomImage {...photoSources(projectId, p.imageId, p.filename, p.hasThumb)} alt={p.filename}
           naturalWidth={p.width} view={zoom} onView={onZoom} keys={keys} />
       </div>
       <figcaption className="text-[12px] text-white/80 text-center">
-        {label && <strong className="mr-2">{label}</strong>}{p.filename}{!p.previewable && ' · RAW/HEIC: preview from the thumbnail'}<Mark p={p} inline />
+        {label && <strong className="mr-2">{label}</strong>}{p.filename}{!photoSources(projectId, p.imageId, p.filename, p.hasThumb).fullSrc && ' · HEIC/TIFF: preview from the thumbnail'}<Mark p={p} inline />
         <span className="block text-white/60">{p.selection.reason}</span>
       </figcaption>
     </figure>

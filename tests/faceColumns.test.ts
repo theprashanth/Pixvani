@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFaceColumns } from '../apps/desktop/renderer/src/components/ShotCompare'
+import { buildFaceColumns } from '../shared/compare/faceColumns'
 import type { DuplicateGroup, FaceBox } from '../shared/types'
 
 type Member = DuplicateGroup['members'][number]

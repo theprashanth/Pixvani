@@ -49,3 +49,7 @@ export const DEFAULT_SELECTION_PREFERENCES = {
 } as const
 
 export const DEFAULT_DESTINATION_FOLDER_NAME = 'Pixvani_Selected'
+
+/** Photos the viewer shows beyond the thumbnail: JPEG/PNG/WebP directly, RAW from its embedded preview and, when zoomed, developed. */
+export const BROWSER_IMAGE = /\.(jpe?g|png|webp)$/i
+export const RAW_IMAGE = new RegExp(`(${SUPPORTED_EXTENSIONS.raw.map((e) => '\\' + e).join('|')})$`, 'i')

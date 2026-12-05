@@ -1,5 +1,7 @@
 import { app, BrowserWindow, nativeTheme, net, protocol, session, shell, type IpcMainInvokeEvent } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { readdir, rm, stat } from 'node:fs/promises'
+import { rawPreview } from './services/rawPreview'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { IPC } from '@shared/contracts/ipc'
@@ -18,6 +20,21 @@ import { getProject } from '../../../database/repositories/projects'
 import { broadcast, registerHandlers } from './ipc/handlers'
 
 const MEDIA_SCHEME = 'pixvani-media'
+/** Developed RAW previews kept on disk (~4 MB each). */
+const RAW_CACHE_N = 150
+
+async function pruneRawCache(dir: string) {
+  const files: { f: string; t: number }[] = []
+  for (const p of await readdir(dir).catch(() => [] as string[])) {
+    for (const f of await readdir(path.join(dir, p)).catch(() => [] as string[])) {
+      const full = path.join(dir, p, f)
+      const s = await stat(full).catch(() => null)
+      if (s) files.push({ f: full, t: s.mtimeMs })
+    }
+  }
+  files.sort((a, b) => b.t - a.t)
+  for (const x of files.slice(RAW_CACHE_N)) await rm(x.f, { force: true })
+}
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 const DEV_URL = process.env.ELECTRON_RENDERER_URL
@@ -90,6 +107,27 @@ app.whenReady().then(async () => {
 
   const thumbsDir = path.join(userData, 'thumbs')
   const refsDir = path.join(userData, 'refs')
+  const rawDir = path.join(userData, 'raw-previews')
+  // RAW files developed for zooming: cached by image (a few MB each), the oldest removed past RAW_CACHE_N; one engine
+  // request per image at a time.
+  const developing = new Map<number, Promise<string | null>>()
+  const developRaw = (r: { id: number; pid: number; p: string }): Promise<string | null> => {
+    const out = path.join(rawDir, String(r.pid), `${r.id}.jpg`)
+    if (existsSync(out)) return Promise.resolve(out)
+    const running = developing.get(r.id)
+    if (running) return running
+    const job = (async () => {
+      try {
+        if (!engine) return null
+        const res = await engine.request('render_raw', { path: r.p, out }, 60000) as { ok: boolean }
+        if (!res.ok) return null
+        void pruneRawCache(rawDir)
+        return out
+      } catch { return null } finally { developing.delete(r.id) }
+    })()
+    developing.set(r.id, job)
+    return job
+  }
   // Serves only Pixvani's own cache files: pixvani-media://local/<file> (media) and pixvani-media://thumb/<project>/<image>.jpg pixvani-media://ref/<project>/<crop>.jpg, and pixvani-media://orig/<imageId> (a project photo's original, read-only, JPEG/PNG/WebP).
   protocol.handle(MEDIA_SCHEME, (req) => {
     const u = new URL(req.url)
@@ -98,10 +136,19 @@ app.whenReady().then(async () => {
     if (u.host === 'local' && parts.length === 1) { root = mediaDir; file = path.join(mediaDir, path.basename(parts[0])) }
     if (u.host === 'thumb' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+\.jpg$/.test(parts[1])) { root = thumbsDir; file = path.join(thumbsDir, parts[0], parts[1]) }
     // Review preview: the original of a photo known to the database, only types the browser can show. Read-only.
-    if (u.host === 'orig' && parts.length === 1 && /^\d+$/.test(parts[0])) {
-      const r = db!.prepare('SELECT abs_path p FROM images WHERE id = ?').get(Number(parts[0])) as { p: string } | undefined
-      if (!r || !/\.(jpe?g|png|webp)$/i.test(r.p)) return new Response('Not found', { status: 404 })
-      return net.fetch(pathToFileURL(r.p).toString())
+    // RAW files: orig is the RAW developed at full resolution (engine, cached); preview is the camera's own JPEG inside it.
+    if ((u.host === 'orig' || u.host === 'preview') && parts.length === 1 && /^\d+$/.test(parts[0])) {
+      const r = db!.prepare('SELECT id, project_id pid, abs_path p, is_raw raw, orientation o FROM images WHERE id = ?').get(Number(parts[0])) as { id: number; pid: number; p: string; raw: number; o: number | null } | undefined
+      if (!r) return new Response('Not found', { status: 404 })
+      if (!r.raw) {
+        if (!/\.(jpe?g|png|webp)$/i.test(r.p)) return new Response('Not found', { status: 404 })
+        return net.fetch(pathToFileURL(r.p).toString())
+      }
+      const jpeg = { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' } }
+      if (u.host === 'preview') {
+        return rawPreview(r.p, r.o).then((b) => (b ? new Response(new Uint8Array(b), jpeg) : new Response('No preview', { status: 404 })), () => new Response('Not found', { status: 404 }))
+      }
+      return developRaw(r).then((f) => (f ? net.fetch(pathToFileURL(f).toString()) : new Response('Could not develop', { status: 404 })))
     }
     if (u.host === 'ref' && parts.length === 2 && /^\d+$/.test(parts[0]) && /^[\d-]+\.jpg$/.test(parts[1])) { root = refsDir; file = path.join(refsDir, parts[0], parts[1]) }
     if (!file || !root || !isWithin(file, root)) return new Response('Forbidden', { status: 403 })

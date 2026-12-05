@@ -4,14 +4,14 @@ import { SELECTION_MODES } from '@shared/constants'
 import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonFace, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
-import { ReviewGrid, origUrl } from '../components/ReviewGrid'
+import { ReviewGrid } from '../components/ReviewGrid'
 import { FaceAvatar, FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
 import { FIT, ZoomImage, type ZoomView } from '../components/ZoomImage'
 import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
-import { isRunning, thumbUrl } from '../lib/progress'
+import { isRunning, photoSources, thumbUrl } from '../lib/progress'
 
 type Filter = GroupKind | 'review' | 'dismissed' | 'moments' | 'photos'
 const KIND_LABEL: Record<GroupKind, string> = { exact: 'Exact duplicates', identical: 'Visually identical', similar: 'Similar shots' }
@@ -346,7 +346,6 @@ export function Selections() {
 }
 
 type Member = DuplicateGroup['members'][number]
-const PREVIEWABLE = /\.(jpe?g|png|webp)$/i
 
 /**
  * Full-screen viewer for one group: the original (JPEG/PNG/WebP; RAW and HEIC from the thumbnail), every shot of the
@@ -454,15 +453,15 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
 }
 
 function ViewerPhoto({ m, projectId, label, zoom, onZoom, keys }: { m: Member; projectId: number; label: string | null; zoom: ZoomView; onZoom: (v: ZoomView) => void; keys: boolean }) {
-  const previewable = PREVIEWABLE.test(m.filename)
+  const previewable = !!photoSources(projectId, m.imageId, m.filename, m.hasThumb).fullSrc
   return (
     <figure className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 m-0">
       <div className="relative flex-1 min-h-0 w-full">
         {/* Thumbnail at once, then the full-resolution original once it has loaded. Click, scroll or Z to zoom. */}
-        <ZoomImage thumbSrc={m.hasThumb ? thumbUrl(projectId, m.imageId) : undefined} fullSrc={previewable ? origUrl(m.imageId) : undefined} alt={m.filename}
+        <ZoomImage {...photoSources(projectId, m.imageId, m.filename, m.hasThumb)} alt={m.filename}
           naturalWidth={m.width} view={zoom} onView={onZoom} keys={keys} />
       </div>
-      {(label || !previewable) && <figcaption className="text-[12px] text-white/70">{label && <strong className="mr-2 text-white">{label}</strong>}{label && m.filename}{!previewable && ' · RAW/HEIC: preview from the thumbnail'}</figcaption>}
+      {(label || !previewable) && <figcaption className="text-[12px] text-white/70">{label && <strong className="mr-2 text-white">{label}</strong>}{label && m.filename}{!previewable && ' · HEIC/TIFF: preview from the thumbnail'}</figcaption>}
     </figure>
   )
 }
@@ -493,7 +492,6 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
   const toast = useApp((s) => s.toast)
   const [faces, setFaces] = useState<PersonFace[] | null>(null)
   const [at, setAt] = useState(0)
-  const [orig, setOrig] = useState(true)
   useEffect(() => {
     let live = true
     setFaces(null); setAt(0)
@@ -503,7 +501,7 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
   const f = faces?.[at]
   // Opens zoomed onto the face (about a third of the frame), so the person is easy to recognise; click to see the whole photo.
   const [zoom, setZoom] = useState<ZoomView>(FIT)
-  useEffect(() => { setOrig(PREVIEWABLE.test(f?.fileName ?? '')); if (f) setZoom({ z: Math.max(1, Math.min(6, 0.33 / Math.max(f.w, f.h))), cx: f.x + f.w / 2, cy: f.y + f.h / 2 }) }, [f?.imageId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (f) setZoom({ z: Math.max(1, Math.min(6, 0.33 / Math.max(f.w, f.h))), cx: f.x + f.w / 2, cy: f.y + f.h / 2 }) }, [f?.imageId]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal open onClose={onClose} width={760} title={person.label ? `${person.label[0].toUpperCase()}${person.label.slice(1)}` : 'Who is this?'}>
       <div className="flex items-center gap-3 text-[12px] mb-2">
@@ -520,7 +518,7 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
         {!faces ? <span className="size-5 rounded-full border-2 border-white/70 border-t-transparent animate-spin" />
           : !f ? <span className="text-white/70 text-[12px]">No faces to show.</span>
           : (
-            <ZoomImage key={f.imageId} thumbSrc={thumbUrl(projectId, f.imageId)} fullSrc={orig ? origUrl(f.imageId) : undefined} alt={f.fileName} view={zoom} onView={setZoom} keys>
+            <ZoomImage key={f.imageId} {...photoSources(projectId, f.imageId, f.fileName, true)} alt={f.fileName} view={zoom} onView={setZoom} keys>
               <div className="absolute border-2 border-primary rounded" style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` }} />
             </ZoomImage>
           )}

@@ -20,8 +20,11 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * - Keys (with `keys`): Z 100% / fit · + and − zoom · 0 fit.
  * Shows the thumbnail at once and swaps to the full original (fullSrc) when it has loaded.
  */
-export function ZoomImage({ thumbSrc, fullSrc, alt, naturalWidth, view, onView, keys, className, children }: {
-  thumbSrc?: string; fullSrc?: string; alt: string
+export function ZoomImage({ thumbSrc, fullSrc, zoomSrc, alt, naturalWidth, view, onView, keys, className, children }: {
+  thumbSrc?: string; fullSrc?: string
+  /** A sharper source loaded only once zoomed in (a RAW developed at full size: about a second). */
+  zoomSrc?: string
+  alt: string
   /** Width of the original in pixels, for "100%" before the original has loaded (or when only a thumbnail exists). */
   naturalWidth?: number | null
   view: ZoomView; onView: (v: ZoomView) => void; keys?: boolean; className?: string
@@ -33,9 +36,12 @@ export function ZoomImage({ thumbSrc, fullSrc, alt, naturalWidth, view, onView, 
   const [ratio, setRatio] = useState<number | null>(null) // photo width / height
   const [natW, setNatW] = useState<number | null>(null)
   const [full, setFull] = useState(false)
+  const [wantZoom, setWantZoom] = useState(false)
+  const [zoomed, setZoomed] = useState(false)
   const drag = useRef<{ x: number; y: number; v: ZoomView; moved: boolean } | null>(null)
 
-  useEffect(() => { setFull(false); setRatio(null); setNatW(null) }, [thumbSrc, fullSrc])
+  useEffect(() => { setFull(false); setRatio(null); setNatW(null); setWantZoom(false); setZoomed(false) }, [thumbSrc, fullSrc, zoomSrc])
+  useEffect(() => { if (view.z > 1 && zoomSrc) setWantZoom(true) }, [view.z, zoomSrc])
   useLayoutEffect(() => {
     const el = frame.current
     if (!el) return
@@ -61,8 +67,10 @@ export function ZoomImage({ thumbSrc, fullSrc, alt, naturalWidth, view, onView, 
     }
   }, [fitW, fitH, box.w, box.h])
   const v = limit(view)
-  const actual = (natW ?? naturalWidth ?? 0) > 0 && fitW > 0 ? (natW ?? naturalWidth!) / fitW : 3 // z at 100%
-  const pct = fitW && (natW ?? naturalWidth) ? Math.round((dispW / (natW ?? naturalWidth!)) * 100) : null
+  // Width of the photo itself: the larger of what is known (a RAW's preview is smaller than the RAW).
+  const nat = Math.max(natW ?? 0, naturalWidth ?? 0)
+  const actual = nat > 0 && fitW > 0 ? nat / fitW : 3 // z at 100%
+  const pct = fitW && nat ? Math.round((dispW / nat) * 100) : null
 
   /** Zoom to z keeping the photo point under (px, py) (frame pixels; default the centre) where it is. */
   const zoomAt = useCallback((z: number, px = box.w / 2, py = box.h / 2) => {
@@ -143,9 +151,13 @@ export function ZoomImage({ thumbSrc, fullSrc, alt, naturalWidth, view, onView, 
       onPointerDown={onDown} onPointerMove={onMoveP} onPointerUp={onUp} onPointerCancel={() => { drag.current = null }}
       onDoubleClick={(e) => e.stopPropagation()}>
       {thumbSrc && <img src={thumbSrc} alt="" draggable={false} onLoad={(e) => { if (!full) loaded(e.currentTarget, false) }}
-        className={cx('absolute max-w-none', (full || !fitW) && 'invisible')} style={geo} />}
+        className={cx('absolute max-w-none', (full || zoomed || !fitW) && 'invisible')} style={geo} />}
       {fullSrc && <img src={fullSrc} alt={alt} draggable={false} onLoad={(e) => loaded(e.currentTarget, true)}
-        className={cx('absolute max-w-none', (!full || !fitW) && 'invisible')} style={geo} />}
+        className={cx('absolute max-w-none', (!full || zoomed || !fitW) && 'invisible')} style={geo} />}
+      {zoomSrc && wantZoom && <img src={zoomSrc} alt="" draggable={false} onLoad={(e) => { setNatW(e.currentTarget.naturalWidth); setZoomed(true) }}
+        className={cx('absolute max-w-none', (!zoomed || !fitW) && 'invisible')} style={geo} data-testid="zoom-src" />}
+      {wantZoom && !zoomed && <span className="absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full bg-black/60 text-white flex items-center gap-1.5">
+        <span className="size-3 rounded-full border-2 border-white/80 border-t-transparent animate-spin" />Developing the RAW at full size…</span>}
       {children && fitW > 0 && <div className="absolute pointer-events-none" style={geo}>{children}</div>}
       <div className="absolute bottom-2 right-2 flex items-center gap-0.5 rounded-full bg-black/60 text-white text-[11px] p-0.5" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
         <button aria-label="Zoom out (−)" title="Zoom out (−)" disabled={v.z <= 1} onClick={() => zoomAt(v.z / 1.5)} className="size-6 rounded-full hover:bg-white/15 flex items-center justify-center disabled:opacity-40"><Minus className="size-3.5" /></button>

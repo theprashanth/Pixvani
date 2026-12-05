@@ -90,6 +90,23 @@ def _open_raw_preview(path: str) -> tuple[Image.Image, tuple[int, int] | None]:
             return Image.fromarray(rgb), full
 
 
+def render_raw(path: str, out: str, quality: int = 90) -> dict[str, Any]:
+    """A RAW file developed at full resolution (camera white balance, upright) as a JPEG at `out`, for zooming in the
+    viewer. The source is only read; `out` must be inside the app's data folder (the caller checks). ~0.6 s for 24 MP."""
+    try:
+        with rawpy.imread(path) as raw:
+            rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        tmp = out + ".part"
+        Image.fromarray(rgb).save(tmp, "JPEG", quality=quality)
+        os.replace(tmp, out)
+        return {"ok": True, "width": int(rgb.shape[1]), "height": int(rgb.shape[0])}
+    except FileNotFoundError as exc:
+        return {"ok": False, "error": f"file not found: {exc.filename}", "missing": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": (str(exc) or exc.__class__.__name__)[:300]}
+
+
 def process_one(item: dict[str, Any], thumb_size: int) -> dict[str, Any]:
     path, thumb_path = item["path"], item["thumb_path"]
     ext = os.path.splitext(path)[1].lower()

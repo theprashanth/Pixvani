@@ -1,3 +1,4 @@
+import { BROWSER_IMAGE, RAW_IMAGE } from '@shared/constants'
 import type { ProcessingProgress, ProjectStatus } from '@shared/types'
 
 /** Projects that have been analysed and can be reviewed in Selections. */
@@ -25,3 +26,15 @@ export const canStart = (s: ProjectStatus) => ['not_started', 'paused', 'failed'
 export const startLabel = (s: ProjectStatus) => (s === 'paused' || s === 'source_disconnected' || s === 'failed' ? 'Resume Scan' : 'Start Scan')
 
 export const thumbUrl = (projectId: number, imageId: number) => `pixvani-media://thumb/${projectId}/${imageId}.jpg`
+
+/**
+ * What the viewer loads for a photo, in order: the thumbnail at once, then `full`, then (only once zoomed in) `zoom`.
+ * JPEG/PNG/WebP: the original. RAW: the camera's preview inside the file (fast), then the RAW developed at full size.
+ * HEIC/TIFF: the thumbnail only.
+ */
+export function photoSources(projectId: number, imageId: number, filename: string, hasThumb: boolean): { thumbSrc?: string; fullSrc?: string; zoomSrc?: string } {
+  const thumbSrc = hasThumb ? thumbUrl(projectId, imageId) : undefined
+  if (BROWSER_IMAGE.test(filename)) return { thumbSrc, fullSrc: `pixvani-media://orig/${imageId}` }
+  if (RAW_IMAGE.test(filename)) return { thumbSrc, fullSrc: `pixvani-media://preview/${imageId}`, zoomSrc: `pixvani-media://orig/${imageId}` }
+  return { thumbSrc }
+}
