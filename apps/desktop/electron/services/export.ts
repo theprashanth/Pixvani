@@ -17,10 +17,10 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
-import type { ExportOptions, ExportPlan, ExportProgress, ExportRecord, PersonLabel } from '@shared/types'
+import type { ExportOptions, ExportPlan, ExportProgress, ExportRecord, PersonLabel, RawPairs } from '@shared/types'
 import type { Db } from '../../../../database/connection'
 import { getProject } from '../../../../database/repositories/projects'
-import { computeSelection, listReviewPhotos, projectMode } from '../../../../database/repositories/selection'
+import { computeSelection, keptFiles, listReviewPhotos, projectMode } from '../../../../database/repositories/selection'
 import {
   createExport, doneBytes, finishItem, getExport, pendingItems, resumableExport, retryFailed, setExportStatus
 } from '../../../../database/repositories/exports'
@@ -150,12 +150,12 @@ export class ExportManager extends EventEmitter {
   active(): ExportProgress | null { return this.cur?.progress ?? null }
 
   /** What an export would do now (or a resume of the unfinished one). */
-  async plan(projectId: number): Promise<ExportPlan> {
+  async plan(projectId: number, pairs: RawPairs = 'both'): Promise<ExportPlan> {
     const p = getProject(this.db, projectId)
     if (!p) throw new Error('Project not found')
     const resumable = resumableExport(this.db, projectId)
     const sel = computeSelection(this.db, projectId)
-    const keep = [...sel].filter(([, d]) => d.decision === 'keep').map(([id]) => id)
+    const { ids: keep, pairs: pairCount } = keptFiles(this.db, projectId, pairs)
     const undecided = [...sel.values()].filter((d) => d.decision === 'undecided').length
     const bytes = keep.length ? (this.db.prepare('SELECT COALESCE(SUM(size_bytes), 0) b FROM images WHERE id IN (SELECT value FROM json_each(?))').get(JSON.stringify(keep)) as { b: number }).b : 0
     const v = await validateDestination(p.destinationPath, p.sources.map((s) => s.path))
@@ -165,7 +165,7 @@ export class ExportManager extends EventEmitter {
     if (undecided) warnings.push(`${undecided} photo(s) are waiting for your choice (Manual mode) and will not be exported.`)
     let folder = path.join(p.destinationPath, exportFolderName(p.name))
     for (let n = 2; await exists(folder); n++) folder = withSuffix(path.join(p.destinationPath, exportFolderName(p.name)), n)
-    return { projectId, count: keep.length, bytes, folder, freeBytes: v.freeBytes, problems, warnings, undecided, resumable }
+    return { projectId, count: keep.length, bytes, folder, freeBytes: v.freeBytes, problems, warnings, undecided, resumable, pairs: pairCount }
   }
 
   /** Starts a new export of the current selection, or resumes `resumeId`. Resolves when the export has started. */
@@ -180,11 +180,11 @@ export class ExportManager extends EventEmitter {
       retryFailed(this.db, id)
       setExportStatus(this.db, id, 'running')
     } else {
-      const plan = await this.plan(projectId)
+      const plan = await this.plan(projectId, opts.pairs)
       if (plan.problems.length) throw new Error(plan.problems.join(' '))
       const sources = new Map(p.sources.map((s) => [s.id, s.path]))
       const multi = p.sources.length > 1
-      const keep = [...computeSelection(this.db, projectId)].filter(([, d]) => d.decision === 'keep').map(([i]) => i)
+      const keep = keptFiles(this.db, projectId, opts.pairs).ids
       const rows = this.db.prepare('SELECT id, source_id sourceId, rel_path relPath, size_bytes bytes FROM images WHERE id IN (SELECT value FROM json_each(?)) ORDER BY capture_time IS NULL, capture_time, rel_path')
         .all(JSON.stringify(keep)) as { id: number; sourceId: number; relPath: string; bytes: number }[]
       const items = rows.map((r) => ({ imageId: r.id, bytes: r.bytes, relDest: safeRel(multi ? `${path.basename(sources.get(r.sourceId) ?? 'source')}/${r.relPath}` : r.relPath) }))

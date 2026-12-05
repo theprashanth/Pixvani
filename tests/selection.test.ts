@@ -5,7 +5,7 @@ import { openDatabase } from '../database/connection'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
 import { confirmGroup, getGroup, replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
-import { computeSelection, listGroupsToCheck, listReviewPhotos, selectionSummary, setFavourite, setOverride, setOverrides, setProjectMode } from '../database/repositories/selection'
+import { computeSelection, keptFiles, listGroupsToCheck, listReviewPhotos, selectionSummary, setFavourite, setOverride, setOverrides, setProjectMode } from '../database/repositories/selection'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
 const q = (score: number, reasons: string[] = [], confidence: QualityScore['confidence'] = 'high'): QualityScore =>
@@ -142,6 +142,20 @@ describe('selection repository (migration 009)', () => {
     // Manual mode: shots still undecided keep the group in the queue.
     setProjectMode(db, p.id, 'manual')
     expect(selectionSummary(db, p.id).groupsToCheck).toBe(1)
+  })
+
+  it('export copies both files of a kept RAW + JPG pair, only the JPG or only the RAW; a lone kept file always', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    const files = ['A.JPG', 'A.ARW', 'B.JPG', 'B.ARW', 'C.JPG', 'D.ARW']
+    upsertDiscovered(db, p.id, 1, files.map((f, i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/${f}`, relPath: f, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const id = (f: string) => (db.prepare('SELECT id FROM images WHERE filename = ?').get(f) as { id: number }).id
+    setOverride(db, id('B.JPG'), 'reject') // B.ARW kept by hand below: a lone RAW, its JPG left out
+    setOverride(db, id('B.ARW'), 'keep')
+    const names = (pairs?: 'both' | 'jpg' | 'raw') => { const r = keptFiles(db, p.id, pairs); return { n: r.pairs, files: r.ids.map((i) => files.find((f) => id(f) === i)).sort() } }
+    expect(names()).toEqual({ n: 1, files: ['A.ARW', 'A.JPG', 'B.ARW', 'C.JPG', 'D.ARW'] })
+    expect(names('jpg')).toEqual({ n: 1, files: ['A.JPG', 'B.ARW', 'C.JPG', 'D.ARW'] })
+    expect(names('raw')).toEqual({ n: 1, files: ['A.ARW', 'B.ARW', 'C.JPG', 'D.ARW'] })
   })
 
   it('a RAW file follows its JPEG twin, unless the user chose for the RAW', () => {

@@ -28,9 +28,9 @@ export function Exports() {
 
   const load = useCallback(async () => {
     if (!projectId) return
-    const [pl, h, a] = await Promise.all([call(px.exports.plan(projectId)), call(px.exports.list(projectId)), call(px.exports.active())])
+    const [pl, h, a] = await Promise.all([call(px.exports.plan(projectId, opts.pairs)), call(px.exports.list(projectId)), call(px.exports.active())])
     setPlan(pl); setHistory(h); setLive(a)
-  }, [projectId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projectId, opts.pairs]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void load().catch((e) => toast('error', e.message)) }, [load, toast])
   useEffect(() => px.exports.onProgress((p) => {
     setLive(p)
@@ -99,6 +99,19 @@ export function Exports() {
                   <li>A report of every photo (kept or not, and why) is written beside the copies as HTML and CSV.</li>
                   {plan.freeBytes != null && <li>Free space on the destination: {formatBytes(plan.freeBytes)}.</li>}
                 </ul>
+                {plan.pairs > 0 && (
+                  <div className="mt-4 border-t border-line pt-3" data-testid="export-pairs">
+                    <div className="text-[13px] font-semibold mb-1">RAW + JPG pairs</div>
+                    <p className="text-[12px] text-muted mb-2">{formatCount(plan.pairs)} kept shot{plan.pairs === 1 ? ' was' : 's were'} saved by the camera twice, as a RAW and a JPG. A file kept on its own is always copied.</p>
+                    <div className="inline-flex rounded-btn border border-line p-0.5 gap-0.5" role="radiogroup" aria-label="RAW + JPG pairs">
+                      {([['both', 'Both files'], ['jpg', 'JPG only'], ['raw', 'RAW only']] as const).map(([k, label]) => (
+                        <button key={k} role="radio" aria-checked={(opts.pairs ?? 'both') === k} onClick={() => setOpts((o) => ({ ...o, pairs: k }))}
+                          className={cx('h-8 px-3 rounded-[6px] text-[12px]', (opts.pairs ?? 'both') === k ? 'bg-primary text-white' : 'hover:bg-bg')}>{label}</button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-muted mt-1.5">{(opts.pairs ?? 'both') === 'both' ? 'The JPG to deliver and the RAW to edit later.' : (opts.pairs === 'jpg' ? 'Smaller; the RAW files stay in your source folder.' : 'For editing in Lightroom; the JPG files stay in your source folder.')}</p>
+                  </div>
+                )}
                 <div className="mt-4 border-t border-line pt-3" data-testid="export-lightroom">
                   <div className="text-[13px] font-semibold mb-1">Lightroom metadata</div>
                   <p className="text-[12px] text-muted mb-1">Your stars and colour labels are written as they are; otherwise favourites get 5 stars and photos worth a check a yellow label. Every copy gets keywords for its people and shot group.</p>

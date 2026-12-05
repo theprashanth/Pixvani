@@ -1,7 +1,7 @@
 import type { Db } from '../connection'
 import { transaction } from '../connection'
 import { selectGroup, uniqueDecision, applyOverride, type Override } from '../../apps/desktop/electron/analysis/selection'
-import type { ColorLabel, PhotoMark, ReviewPhoto, SelectionDecision, SelectionMode, SelectionSummary } from '../../shared/types'
+import type { ColorLabel, PhotoMark, ReviewPhoto, SelectionDecision, SelectionMode, SelectionSummary, RawPairs } from '../../shared/types'
 import { listGroups } from './groups'
 
 export function projectMode(db: Db, projectId: number): SelectionMode {
@@ -43,6 +43,19 @@ export function clearOverrides(db: Db, projectId: number): number {
 
 export function setProjectMode(db: Db, projectId: number, mode: SelectionMode) {
   db.prepare("UPDATE projects SET selection_mode = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(mode, projectId)
+}
+
+/**
+ * The kept photos to copy on export. For a shot saved as RAW + JPG with both files kept, `pairs` says which to copy:
+ * both, only the JPG or only the RAW. A file kept on its own (its twin left out, or no twin) is always copied.
+ * Returns the ids and how many such pairs there are.
+ */
+export function keptFiles(db: Db, projectId: number, pairs: RawPairs = 'both'): { ids: number[]; pairs: number } {
+  const sel = computeSelection(db, projectId)
+  const kept = new Set([...sel].filter(([, d]) => d.decision === 'keep').map(([id]) => id))
+  const both = [...companions(db, projectId)].filter(([raw, jpg]) => kept.has(raw) && kept.has(jpg.id))
+  if (pairs !== 'both') for (const [raw, jpg] of both) kept.delete(pairs === 'jpg' ? raw : jpg.id)
+  return { ids: [...kept], pairs: both.length }
 }
 
 /** RAW files with a JPEG twin (same companion key): RAW id → JPEG id and name. Grouping leaves these RAWs out

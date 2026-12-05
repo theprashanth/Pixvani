@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  CameraClock, FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
+  CameraClock, FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, RawPairs, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -122,7 +122,7 @@ export interface PixvaniApi {
   }
   exports: {
     /** What an export would copy now, where, and any problems (space, permissions). */
-    plan(projectId: number): Promise<Result<ExportPlan>>
+    plan(projectId: number, pairs?: RawPairs): Promise<Result<ExportPlan>>
     /** Starts a new export, or resumes the given unfinished one (which keeps its own metadata options). */
     start(projectId: number, resumeId?: number, options?: ExportOptions): Promise<Result<ExportRecord>>
     pause(): Promise<Result<true>>

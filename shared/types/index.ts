@@ -241,8 +241,12 @@ export interface ExportRecord {
   /** Lightroom metadata options this export was started with (kept for a resume). */
   xmpSidecars: boolean; xmpEmbed: boolean
 }
+/** Photos saved twice by the camera (RAW + JPG of one shot): copy both files, only the JPG, or only the RAW. */
+export type RawPairs = 'both' | 'jpg' | 'raw'
 /** Lightroom metadata on export. Originals are never changed; only the copies and new .xmp files are written. */
 export interface ExportOptions {
+  /** RAW + JPG pairs (default both). */
+  pairs?: RawPairs
   /** An .xmp sidecar beside each proprietary RAW copy (CR2, NEF, ARW, …). */
   xmpSidecars: boolean
   /** XMP written into the JPEG copies (Lightroom ignores sidecars for JPEG). */
@@ -253,7 +257,11 @@ export interface ExportProgress {
   total: number; copied: number; skipped: number; failed: number; bytesDone: number; totalBytes: number
   currentFile: string | null; etaMs: number | null; message: string | null
 }
-export interface ExportPlan { projectId: number; count: number; bytes: number; folder: string; freeBytes: number | null; problems: string[]; warnings: string[]; undecided: number; resumable: ExportRecord | null }
+export interface ExportPlan {
+  projectId: number; count: number; bytes: number; folder: string; freeBytes: number | null; problems: string[]; warnings: string[]; undecided: number; resumable: ExportRecord | null
+  /** Kept shots saved as RAW + JPG (both files kept), before the pairs choice. */
+  pairs: number
+}
 
 /** Phase 7 review grid: one row per photo, in capture order. */
 /** Lightroom's colour labels (keys 6–9 set red, yellow, green, blue). */

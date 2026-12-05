@@ -319,14 +319,15 @@ export function registerHandlers(ctx: HandlerContext) {
 
   // Phase 8 export: copies kept originals into the project's destination (already authorised when the project was created).
   const ex = ctx.exporter
-  handle(IPC.exportPlan, (id: unknown) => ex.plan(v.id.parse(id)))
+  const pairsOpt = z.enum(['both', 'jpg', 'raw'])
+  handle(IPC.exportPlan, (id: unknown, pairs: unknown) => ex.plan(v.id.parse(id), pairs == null ? undefined : pairsOpt.parse(pairs)))
   handle(IPC.exportStart, async (id: unknown, resumeId: unknown, options: unknown) => {
     const pid = v.id.parse(id)
     if (proc.active()?.projectId === pid) throw new Error('Wait for processing of this project to finish first.')
     const p = getProject(db, pid)
     if (!p) throw new Error('Project not found')
     await roots.assert(p.destinationPath)
-    const opts = options == null ? undefined : z.object({ xmpSidecars: z.boolean(), xmpEmbed: z.boolean() }).strict().parse(options)
+    const opts = options == null ? undefined : z.object({ xmpSidecars: z.boolean(), xmpEmbed: z.boolean(), pairs: pairsOpt.optional() }).strict().parse(options)
     return ex.start(pid, resumeId == null ? undefined : v.id.parse(resumeId), opts)
   })
   handle(IPC.exportPause, () => { ex.pause(); return true as const })

@@ -94,7 +94,7 @@ const api: PixvaniApi = {
     setMark: (img, mark) => invoke(IPC.selMark, img, mark)
   },
   exports: {
-    plan: (id) => invoke(IPC.exportPlan, id),
+    plan: (id, pairs) => invoke(IPC.exportPlan, id, pairs),
     start: (id, resumeId, options) => invoke(IPC.exportStart, id, resumeId, options),
     pause: () => invoke(IPC.exportPause),
     cancel: () => invoke(IPC.exportCancel),
