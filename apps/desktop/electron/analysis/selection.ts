@@ -21,8 +21,10 @@ export const ALT_MAX_GAP = 15
 /** ... and at least this pHash distance (of 64) from every shot already kept (not a near-identical frame). */
 export const ALT_MIN_PHASH = 10
 
-/** A left-out shot this close to the best (points) is a close call: still left out, but flagged for review (user decision). */
-export const CLOSE_GAP = 3
+/** A left-out shot this close to the best (points) is a close call: still left out, but flagged for review (user decision).
+ *  1, was 3 (2026-12-05, user's choice): on the real project 3 put ~190 shots in the To check queue, and the one shot the user
+ *  kept over the pick was 28 points behind, so close calls of 2–3 points were not where they disagreed. Ties (0) stay flagged. */
+export const CLOSE_GAP = 1
 
 export type Override = 'keep' | 'reject'
 export type SelGroup = Pick<DuplicateGroup, 'id' | 'kind' | 'representativeId' | 'confidenceLabel' | 'needsReview' | 'dismissed'> & {
@@ -92,7 +94,7 @@ export function selectGroup(g: SelGroup, mode: SelectionMode, overrides: Map<num
   const close = order.filter((c) => !kept.includes(c) && best.s - c.s <= CLOSE_GAP)
   for (const c of order) {
     if (c === best) {
-      put(c.m.imageId, { decision: 'keep', reason: n === 1 ? 'Only shot in its group.' : `Best of ${n} similar shots.${lowConf ? ' Eyes could not be read on most faces, so check this pick.' : ''}${close.length ? ` Close call: ${close.length === 1 ? 'another shot is' : `${close.length} shots are`} within ${CLOSE_GAP} points.` : ''}`, review: lowConf || close.length > 0 })
+      put(c.m.imageId, { decision: 'keep', reason: n === 1 ? 'Only shot in its group.' : `Best of ${n} similar shots.${lowConf ? ' Eyes could not be read on most faces, so check this pick.' : ''}${close.length ? ` Close call: ${close.length === 1 ? 'another shot is' : `${close.length} shots are`} within ${CLOSE_GAP} point${CLOSE_GAP === 1 ? '' : 's'}.` : ''}`, review: lowConf || close.length > 0 })
     } else if (kept.includes(c)) {
       put(c.m.imageId, { decision: 'keep', reason: `Kept as an alternative: visibly different from the best shot and ${best.s - c.s} point(s) behind it.`, review: false })
     } else {
