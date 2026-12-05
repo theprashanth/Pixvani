@@ -1,5 +1,5 @@
 import { selectGroup } from '../../apps/desktop/electron/analysis/selection'
-import { loadOverrides, projectMode } from './selection'
+import { loadOverrides, projectMode, setOverrides } from './selection'
 import { scoreGroup, type QFace, type QPhoto } from '../../apps/desktop/electron/analysis/quality'
 import { getPreferences } from './preferences'
 import type { DuplicateGroup, GroupKind } from '../../shared/types'
@@ -108,7 +108,20 @@ export function setRepresentative(db: Db, groupId: number, imageId: number) {
   transaction(db, () => { db.prepare('UPDATE similarity_groups SET representative_image_id = ? WHERE id = ?').run(imageId, groupId); lock(db, groupId) })
 }
 
-export function confirmGroup(db: Db, groupId: number) { transaction(db, () => lock(db, groupId)) }
+/**
+ * "Looks right": the group and every shot's keep / leave out, as shown, are confirmed. The shown decisions are saved as
+ * the user's own first: an uncertain group keeps every shot automatically, and once confirmed it is no longer uncertain,
+ * so without this the shots the user saw as kept (after leaving others out) would go back to the automatic pick.
+ */
+export function confirmGroup(db: Db, groupId: number) {
+  transaction(db, () => {
+    const g = getGroup(db, groupId)
+    if (!g) throw new Error('Group not found')
+    setOverrides(db, g.members.filter((m) => m.selection?.auto && (m.selection.decision === 'keep' || m.selection.decision === 'reject'))
+      .map((m) => ({ imageId: m.imageId, decision: m.selection!.decision as 'keep' | 'reject' })))
+    lock(db, groupId)
+  })
+}
 
 export function dismissGroup(db: Db, groupId: number, dismissed: boolean) {
   transaction(db, () => { db.prepare('UPDATE similarity_groups SET dismissed = ? WHERE id = ?').run(dismissed ? 1 : 0, groupId); lock(db, groupId) })

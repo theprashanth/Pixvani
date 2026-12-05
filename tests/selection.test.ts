@@ -4,7 +4,7 @@ import type { QualityScore } from '../shared/types'
 import { openDatabase } from '../database/connection'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
-import { replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
+import { confirmGroup, getGroup, replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
 import { computeSelection, listGroupsToCheck, listReviewPhotos, selectionSummary, setFavourite, setOverride, setOverrides, setProjectMode } from '../database/repositories/selection'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
@@ -108,6 +108,22 @@ describe('selection repository (migration 009)', () => {
     expect(rows[3]).toMatchObject({ favourite: true, groupId: null, previewable: true, selection: { decision: 'keep' } })
     setFavourite(db, ids[3], false)
     expect(listReviewPhotos(db, p.id)[3].favourite).toBe(false)
+  })
+
+  it('"Looks right" keeps what was shown: shots kept in an uncertain group stay kept after it is confirmed', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    upsertDiscovered(db, p.id, 1, [1, 2, 3, 4].map((i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/IMG_${i}.JPG`, relPath: `IMG_${i}.JPG`, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const ids = (db.prepare('SELECT id FROM images ORDER BY id').all() as { id: number }[]).map((r) => r.id)
+    replaceAutoGroups(db, p.id, [{ kind: 'similar', representativeId: ids[0], members: ids.map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.5, label: 'medium', needsReview: true, metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: 4 } }])
+    const gid = (db.prepare('SELECT id FROM similarity_groups').get() as { id: number }).id
+    // Uncertain: every shot is kept. The user leaves one out and confirms the rest.
+    expect([...computeSelection(db, p.id).values()].every((d) => d.decision === 'keep')).toBe(true)
+    setOverride(db, ids[1], 'reject')
+    confirmGroup(db, gid)
+    const sel = computeSelection(db, p.id)
+    expect(ids.map((id) => sel.get(id)!.decision)).toEqual(['keep', 'reject', 'keep', 'keep'])
+    expect(getGroup(db, gid)!.members.every((m) => !m.selection!.auto)).toBe(true)
   })
 
   it('a RAW file follows its JPEG twin, unless the user chose for the RAW', () => {
