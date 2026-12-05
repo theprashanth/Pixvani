@@ -45,13 +45,14 @@ describe('selection (Phase 6)', () => {
     expect(s.get(3)!.reason).toMatch(/alternative.*5 point/)
   })
 
-  it('ties go to the representative; ties, close calls and low-confidence picks are flagged', () => {
+  it('ties go to the representative; close calls are named but not flagged; low-confidence picks are flagged', () => {
     const s = selectGroup(group([[1, 100, A], [2, 100, NEAR]], { representativeId: 2 }), 'strict')
     expect(s.get(2)!.decision).toBe('keep')
-    expect(s.get(1)).toMatchObject({ decision: 'reject', review: true })
-    expect(s.get(2)!.review).toBe(true)
+    expect(s.get(1)).toMatchObject({ decision: 'reject', review: false })
+    expect(s.get(2)!.review).toBe(false)
     const close = selectGroup(group([[1, 100, A], [2, 99, NEAR, ['Eyes more closed']], [3, 97, NEAR]]), 'strict')
-    expect(close.get(2)).toMatchObject({ decision: 'reject', review: true })
+    expect(close.get(2)).toMatchObject({ decision: 'reject', review: false })
+    expect(close.get(1)!.review).toBe(false)
     expect(close.get(2)!.reason).toMatch(/^Close call \(1 point behind\)/)
     expect(close.get(3)!.review).toBe(false) // 3 points behind is no longer a close call
     expect(close.get(3)!.reason).not.toMatch(/Close call/)

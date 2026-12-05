@@ -21,9 +21,10 @@ export const ALT_MAX_GAP = 15
 /** ... and at least this pHash distance (of 64) from every shot already kept (not a near-identical frame). */
 export const ALT_MIN_PHASH = 10
 
-/** A left-out shot this close to the best (points) is a close call: still left out, but flagged for review (user decision).
- *  1, was 3 (2026-12-05, user's choice): on the real project 3 put ~190 shots in the To check queue, and the one shot the user
- *  kept over the pick was 28 points behind, so close calls of 2–3 points were not where they disagreed. Ties (0) stay flagged. */
+/** A left-out shot this close to the best (points) is a close call: still left out, and the reason says so, but it is NOT
+ *  flagged for review. 2026-12-05: close calls and ties made 72 of the 111 groups in the real project's To check queue; two
+ *  shots within a point are equally good, so asking which one is work with nothing to gain (the user's one kept-over-pick
+ *  shot was 28 points behind). What is flagged: uncertain grouping and picks whose eyes could not be read. */
 export const CLOSE_GAP = 1
 
 export type Override = 'keep' | 'reject'
@@ -94,7 +95,7 @@ export function selectGroup(g: SelGroup, mode: SelectionMode, overrides: Map<num
   const close = order.filter((c) => !kept.includes(c) && best.s - c.s <= CLOSE_GAP)
   for (const c of order) {
     if (c === best) {
-      put(c.m.imageId, { decision: 'keep', reason: n === 1 ? 'Only shot in its group.' : `Best of ${n} similar shots.${lowConf ? ' Eyes could not be read on most faces, so check this pick.' : ''}${close.length ? ` Close call: ${close.length === 1 ? 'another shot is' : `${close.length} shots are`} within ${CLOSE_GAP} point${CLOSE_GAP === 1 ? '' : 's'}.` : ''}`, review: lowConf || close.length > 0 })
+      put(c.m.imageId, { decision: 'keep', reason: n === 1 ? 'Only shot in its group.' : `Best of ${n} similar shots.${lowConf ? ' Eyes could not be read on most faces, so check this pick.' : ''}${close.length ? ` Close call: ${close.length === 1 ? 'another shot is' : `${close.length} shots are`} within ${CLOSE_GAP} point${CLOSE_GAP === 1 ? '' : 's'}.` : ''}`, review: lowConf })
     } else if (kept.includes(c)) {
       put(c.m.imageId, { decision: 'keep', reason: `Kept as an alternative: visibly different from the best shot and ${best.s - c.s} point(s) behind it.`, review: false })
     } else {
@@ -105,7 +106,7 @@ export function selectGroup(g: SelGroup, mode: SelectionMode, overrides: Map<num
         reason: gap > 0
           ? `${gap <= CLOSE_GAP ? `Close call (${gap} point${gap === 1 ? '' : 's'} behind): ` : ''}${best.m.filename} is better${reasons.length ? `: this shot has ${reasons.slice(0, 2).join('; ').toLowerCase()}` : ''}.`
           : `Same score as ${best.m.filename}, which is kept; no measurable difference.`,
-        review: gap <= CLOSE_GAP
+        review: false
       })
     }
   }

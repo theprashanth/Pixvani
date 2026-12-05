@@ -181,7 +181,7 @@ export function Selections() {
   const focusGroup = focus ? groups.find((g) => g.id === focus.group.id) ?? focus.group : null
   const counts: { key: Filter; label: string; icon: ReactNode; n: number | undefined; sub?: string }[] = [
     { key: 'photos', label: 'All photos', icon: <ImageIcon />, n: sel?.total, sub: 'Review & cull with the keyboard' },
-    { key: 'review', label: 'To check', icon: <TriangleAlert />, n: sel?.groupsToCheck, sub: 'Groups with a close call or uncertain grouping' },
+    { key: 'review', label: 'To check', icon: <TriangleAlert />, n: sel?.groupsToCheck, sub: 'Uncertain grouping or unreadable eyes' },
     { key: 'exact', label: 'Exact duplicates', icon: <Copy />, n: summary?.exact.groups, sub: summary ? `${formatCount(summary.exact.photos)} photos` : undefined },
     { key: 'identical', label: 'Visually identical', icon: <Layers />, n: summary?.identical.groups, sub: summary ? `${formatCount(summary.identical.photos)} photos` : undefined },
     { key: 'similar', label: 'Similar shots', icon: <Sparkles />, n: summary?.similar.groups, sub: summary ? `${formatCount(summary.similar.photos)} photos` : undefined },
@@ -286,7 +286,7 @@ export function Selections() {
             </Card>
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
-          {filter === 'review' && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain, or a shot is a close call (within 1 point of the best), a tie or has unreadable eyes. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens.</p>}
+          {filter === 'review' && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain (every shot is kept until you choose), or the eyes in the pick could not be read. Close calls are not listed: shots within a point of each other are equally good. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens.</p>}
           {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
