@@ -158,7 +158,13 @@ async function faceCrops(m: Shot, projectId: number, faces: Box[], job: { cancel
       // A square around the face with a margin, so eyes and expression are readable.
       const side = Math.max(f.w * bmp.width, f.h * bmp.height) * 1.35
       const sx = (f.x + f.w / 2) * bmp.width - side / 2, sy = (f.y + f.h / 2) * bmp.height - side / 2
-      crops.set(f.id, await createImageBitmap(bmp, Math.round(sx), Math.round(sy), Math.max(1, Math.round(side)), Math.max(1, Math.round(side)), { resizeWidth: CROP_PX, resizeHeight: CROP_PX, resizeQuality: 'high' }))
+      // Cut through a canvas: createImageBitmap(bitmap, sx, sy, …) takes the region from the stored pixels, before the
+      // EXIF rotation, so a portrait shot gave the wrong part of the photo (a garland instead of the face).
+      const px = Math.max(1, Math.min(1024, Math.round(side)))
+      const cv = new OffscreenCanvas(px, px), ctx = cv.getContext('2d')!
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(bmp, sx, sy, side, side, 0, 0, px, px)
+      crops.set(f.id, await createImageBitmap(cv, { resizeWidth: CROP_PX, resizeHeight: CROP_PX, resizeQuality: 'high' }))
     }))
   } finally { bmp.close() }
   return crops

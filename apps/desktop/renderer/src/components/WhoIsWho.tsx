@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { PersonCluster, PersonLabel, ReferenceFace } from '@shared/types'
 import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
+import { cx } from '../lib/format'
 
 /** The roles a reference photo can name. Each slot may hold several photos (e.g. several family members). */
 export const REF_SLOTS: { label: PersonLabel; title: string; hint: string }[] = [
@@ -16,6 +17,8 @@ export const refUrl = (projectId: number, crop: string) => `pixvani-media://ref/
 export type PendingRefs = Partial<Record<PersonLabel, string[]>>
 
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
+/** Faces shown per role before "+N": a long family list would otherwise push the page down. */
+const SHOWN = 7
 
 /**
  * "Who's who": optional reference photos of the bride, groom and family. People found in the project whose faces
@@ -32,6 +35,7 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled, p
   const toast = useApp((s) => s.toast)
   const [refs, setRefs] = useState<ReferenceFace[]>([])
   const [busy, setBusy] = useState<PersonLabel | null>(null)
+  const [open, setOpen] = useState<PersonLabel | null>(null)
 
   const reload = async () => { if (projectId) setRefs(await call(api().references.list(projectId))) }
   useEffect(() => { void reload().catch((e) => toast('error', e.message)) }, [projectId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,7 +59,7 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled, p
   }
 
   return (
-    <div className="grid grid-cols-3 gap-2" data-testid="who-is-who">
+    <div className="@container" data-testid="who-is-who"><div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
       {REF_SLOTS.map((s) => {
         const mine = refs.filter((r) => r.label === s.label)
         const queued = pending?.[s.label] ?? []
@@ -66,28 +70,38 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled, p
           <div key={s.label} className="rounded-lg border border-line p-2 min-w-0">
             <div className="text-[12px] font-semibold">{s.title}</div>
             <div className="text-[10px] text-muted">{projectId && (mine.length || matched) ? `${matched} ${matched === 1 ? 'person' : 'people'}` : s.hint}</div>
-            <div className="flex flex-wrap gap-1 mt-1.5">
-              {projectId && mine.map((r) => (
-                <div key={r.id} className="relative group" title={r.sourceName ?? ''}>
-                  {r.cropPath ? <img src={refUrl(projectId, r.cropPath)} alt="" className="size-9 rounded-full object-cover" /> : <div className="size-9 rounded-full bg-bg" />}
-                  {!disabled && <button aria-label="Remove reference photo" onClick={() => void remove(r)} className="absolute -top-1 -right-1 hidden group-hover:flex size-4 rounded-full bg-card border border-line items-center justify-center"><X className="size-3" /></button>}
+            {(() => {
+              const items: { key: string; node: ReactNode }[] = [
+                ...(projectId ? mine.map((r) => ({ key: `r${r.id}`, node: (
+                  <div className="relative group" title={r.sourceName ?? ''}>
+                    {r.cropPath ? <img src={refUrl(projectId, r.cropPath)} alt="" className="size-7 rounded-full object-cover" /> : <div className="size-7 rounded-full bg-bg" />}
+                    {!disabled && <button aria-label="Remove reference photo" onClick={() => void remove(r)} className="absolute -top-1 -right-1 hidden group-hover:flex size-4 rounded-full bg-card border border-line items-center justify-center"><X className="size-3" /></button>}
+                  </div>) })) : []),
+                ...(renderPerson ? byHand.map((p) => ({ key: `p${p.id}`, node: <div title="Marked by you in People">{renderPerson(p)}</div> })) : []),
+                ...queued.map((p, i) => ({ key: `q${i}${p}`, node: (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg flex items-center gap-1 max-w-full" title={p}>
+                    <span className="truncate">{base(p)}</span>
+                    <button aria-label="Remove" onClick={() => onPending?.({ ...pending, [s.label]: queued.filter((_, j) => j !== i) })}><X className="size-3" /></button>
+                  </span>) }))
+              ]
+              const all = open === s.label, hidden = items.length - SHOWN
+              return (
+                <div className={cx('flex flex-wrap gap-1 mt-1.5', all && 'max-h-[128px] overflow-y-auto')} data-testid="who-slot">
+                  <button aria-label={`Add ${s.title} photo`} disabled={disabled || busy !== null} onClick={() => void add(s.label)}
+                    className="size-7 rounded-full border border-dashed border-line flex items-center justify-center text-muted hover:text-primary hover:border-primary disabled:opacity-50">
+                    {busy === s.label ? <span className="size-3 rounded-full border-2 border-primary border-t-transparent animate-spin" /> : <Plus className="size-4" />}
+                  </button>
+                  {(all ? items : items.slice(0, SHOWN)).map((it) => <div key={it.key} className="contents">{it.node}</div>)}
+                  {hidden > 0 && (
+                    <button onClick={() => setOpen(all ? null : s.label)} aria-label={all ? 'Show fewer' : `Show ${hidden} more`}
+                      className="h-7 min-w-7 px-1.5 rounded-full bg-bg text-[11px] font-medium text-fg-2 hover:text-primary">{all ? 'Less' : `+${hidden}`}</button>
+                  )}
                 </div>
-              ))}
-              {renderPerson && byHand.map((p) => <div key={`p${p.id}`} title="Marked by you in People">{renderPerson(p)}</div>)}
-              {queued.map((p, i) => (
-                <span key={p + i} className="text-[10px] px-1.5 py-0.5 rounded bg-bg flex items-center gap-1 max-w-full" title={p}>
-                  <span className="truncate">{base(p)}</span>
-                  <button aria-label="Remove" onClick={() => onPending?.({ ...pending, [s.label]: queued.filter((_, j) => j !== i) })}><X className="size-3" /></button>
-                </span>
-              ))}
-              <button aria-label={`Add ${s.title} photo`} disabled={disabled || busy !== null} onClick={() => void add(s.label)}
-                className="size-9 rounded-full border border-dashed border-line flex items-center justify-center text-muted hover:text-primary hover:border-primary disabled:opacity-50">
-                {busy === s.label ? <span className="size-3 rounded-full border-2 border-primary border-t-transparent animate-spin" /> : <Plus className="size-4" />}
-              </button>
-            </div>
+              )
+            })()}
           </div>
         )
       })}
-    </div>
+    </div></div>
   )
 }
