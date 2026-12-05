@@ -224,7 +224,8 @@ export interface DuplicateGroup {
 
 /** Phase 6. 'reject' = not selected (nothing is ever deleted). auto = computed from groups and scores; false = the user's own choice. */
 export interface SelectionDecision { decision: 'keep' | 'reject' | 'undecided'; reason: string; review: boolean; auto: boolean; groupId: number | null }
-export interface SelectionSummary { total: number; keep: number; reject: number; undecided: number; review: number; overrides: number; mode: SelectionMode }
+/** review: photos worth a check (a RAW + JPEG pair counts once); groupsToCheck: groups in the "To check" queue. */
+export interface SelectionSummary { total: number; keep: number; reject: number; undecided: number; review: number; groupsToCheck: number; overrides: number; mode: SelectionMode }
 
 /** Phase 8 exports. */
 export type ExportStatus = 'running' | 'paused' | 'done' | 'failed' | 'cancelled'

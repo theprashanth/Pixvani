@@ -102,6 +102,8 @@ export interface PixvaniApi {
     summary(projectId: number): Promise<Result<SelectionSummary>>
     /** The user's choice for one photo; null returns it to the automatic decision. */
     set(imageId: number, decision: 'keep' | 'reject' | null): Promise<Result<true>>
+    /** Several choices in one step (all or nothing). */
+    setMany(items: { imageId: number; decision: 'keep' | 'reject' | null }[]): Promise<Result<true>>
     setMode(projectId: number, mode: SelectionMode): Promise<Result<SelectionSummary>>
     /** Removes all of the user's choices in a project. */
     reset(projectId: number): Promise<Result<{ cleared: number }>>
@@ -192,6 +194,7 @@ export const IPC = {
   facesClear: 'faces:clear',
   selSummary: 'selection:summary',
   selSet: 'selection:set',
+  selSetMany: 'selection:setMany',
   selSetMode: 'selection:setMode',
   selReset: 'selection:reset',
   selPhotos: 'selection:photos',

@@ -21,6 +21,22 @@ export function setOverride(db: Db, imageId: number, decision: Override | null):
   return r.p
 }
 
+/** Several choices at once, all or nothing (Enter in the group viewer: keep one shot, leave out the rest). */
+export function setOverrides(db: Db, items: { imageId: number; decision: Override | null }[]): void {
+  transaction(db, () => { for (const i of items) setOverride(db, i.imageId, i.decision) })
+}
+
+/**
+ * Groups that still need a look, in list order: any shot flagged "worth a check" (close call, tie, eyes unreadable,
+ * kept because the grouping is uncertain), or an uncertain grouping not yet confirmed. A group is checked once the
+ * user chose for every shot (Enter in the viewer does that) or pressed "Looks right"; a user's choice clears a shot's flag.
+ */
+export function listGroupsToCheck(db: Db, projectId: number, offset: number, limit: number) {
+  return listGroups(db, projectId, { offset: 0, limit: 1_000_000 })
+    .filter((g) => g.members.some((m) => m.selection?.review) || (g.needsReview && !g.manual && g.members.some((m) => !m.selection || m.selection.auto)))
+    .slice(offset, offset + limit)
+}
+
 export function clearOverrides(db: Db, projectId: number): number {
   return Number(db.prepare('DELETE FROM selection_overrides WHERE project_id = ?').run(projectId).changes)
 }
@@ -72,7 +88,11 @@ export function selectionSummary(db: Db, projectId: number): SelectionSummary {
   // A RAW twin is checked together with its JPEG (same flag, decided together), so a pair counts once as "worth a check".
   const twins = companions(db, projectId)
   const review = [...sel.entries()].filter(([id, d]) => d.review && !(twins.has(id) && sel.get(twins.get(id)!.id)?.review)).length
-  return { total: all.length, keep: c('keep'), reject: c('reject'), undecided: c('undecided'), review, overrides: all.filter((d) => !d.auto).length, mode: projectMode(db, projectId) }
+  // Same rule as listGroupsToCheck, from the decisions already computed (RAW twins are not group members).
+  const toCheck = new Set(all.filter((d) => d.review && d.groupId != null).map((d) => d.groupId!))
+  const undecided = new Set([...sel.entries()].filter(([id, d]) => d.auto && d.groupId != null && !twins.has(id)).map(([, d]) => d.groupId!))
+  for (const { id } of db.prepare('SELECT id FROM similarity_groups WHERE project_id = ? AND dismissed = 0 AND needs_review = 1 AND manual = 0').all(projectId) as { id: number }[]) if (undecided.has(id)) toCheck.add(id)
+  return { total: all.length, keep: c('keep'), reject: c('reject'), undecided: c('undecided'), review, groupsToCheck: toCheck.size, overrides: all.filter((d) => !d.auto).length, mode: projectMode(db, projectId) }
 }
 
 const PREVIEWABLE = /\.(jpe?g|png|webp)$/i

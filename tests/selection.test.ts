@@ -5,7 +5,7 @@ import { openDatabase } from '../database/connection'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
 import { replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
-import { computeSelection, listReviewPhotos, selectionSummary, setFavourite, setOverride, setProjectMode } from '../database/repositories/selection'
+import { computeSelection, listGroupsToCheck, listReviewPhotos, selectionSummary, setFavourite, setOverride, setOverrides, setProjectMode } from '../database/repositories/selection'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
 const q = (score: number, reasons: string[] = [], confidence: QualityScore['confidence'] = 'high'): QualityScore =>
@@ -136,5 +136,28 @@ describe('selection repository (migration 009)', () => {
     replaceAutoGroups(db, p.id, [{ kind: 'similar', representativeId: id('IMG_1.JPG'), members: [id('IMG_1.JPG'), id('IMG_2.JPG')].map((i) => ({ id: i, phashDistance: 0, exactOf: null })), confidence: 0.55, label: 'medium', needsReview: true, metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: 2 } }])
     expect(computeSelection(db, p.id).get(id('IMG_2.ARW'))!.review).toBe(true)
     expect(selectionSummary(db, p.id).review).toBe(2)
+  })
+
+  it('To check queue: uncertain groups and flagged shots; a group leaves it once every shot is chosen', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    const files = ['A1.JPG', 'A2.JPG', 'A3.JPG', 'B1.JPG', 'B2.JPG']
+    upsertDiscovered(db, p.id, 1, files.map((f, i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/${f}`, relPath: f, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const id = (f: string) => (db.prepare('SELECT id FROM images WHERE filename = ?').get(f) as { id: number }).id
+    const grp = (fs: string[], label: 'high' | 'medium') => ({ kind: 'similar' as const, representativeId: id(fs[0]), members: fs.map((f) => ({ id: id(f), phashDistance: 0, exactOf: null })),
+      confidence: label === 'high' ? 0.9 : 0.55, label, needsReview: label !== 'high', metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: fs.length } })
+    replaceAutoGroups(db, p.id, [grp(['A1.JPG', 'A2.JPG', 'A3.JPG'], 'medium'), grp(['B1.JPG', 'B2.JPG'], 'high')])
+    const queue = () => listGroupsToCheck(db, p.id, 0, 100).map((g) => g.members.length)
+    const before = queue()
+    expect(before).toContain(3) // the uncertain group
+    expect(selectionSummary(db, p.id).groupsToCheck).toBe(before.length)
+    // Enter in the viewer: keep A2, leave out the rest, in one step.
+    setOverrides(db, [{ imageId: id('A1.JPG'), decision: 'reject' }, { imageId: id('A2.JPG'), decision: 'keep' }, { imageId: id('A3.JPG'), decision: 'reject' }])
+    expect(queue()).not.toContain(3)
+    expect(selectionSummary(db, p.id).groupsToCheck).toBe(before.length - 1)
+    expect(computeSelection(db, p.id).get(id('A2.JPG'))).toMatchObject({ decision: 'keep', auto: false, review: false })
+    // Undo restores the automatic choices: back in the queue.
+    setOverrides(db, ['A1.JPG', 'A2.JPG', 'A3.JPG'].map((f) => ({ imageId: id(f), decision: null })))
+    expect(queue()).toEqual(before)
   })
 })

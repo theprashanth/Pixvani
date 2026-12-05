@@ -85,15 +85,15 @@ export function Selections() {
   }, [projectId, filter, groups, moments])
 
   useEffect(() => { void load(false).catch((e) => toast('error', e.message)) }, [projectId, filter]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Open on "Needs review" only when something needs review; otherwise on the first category with groups.
+  // Open on "To check" only when something needs a look; otherwise on the first category with groups.
   const [autoPicked, setAutoPicked] = useState(false)
   useEffect(() => {
-    if (!summary || autoPicked) return
+    if (!summary || !sel || autoPicked) return
     setAutoPicked(true)
-    if (summary.needsReview > 0) return
+    if (sel.groupsToCheck > 0) return
     const first = (['exact', 'identical', 'similar'] as const).find((k) => summary[k].groups > 0)
     if (first) setFilter(first)
-  }, [summary, autoPicked])
+  }, [summary, sel, autoPicked])
 
   const apply = async (label: string, fn: () => Promise<DuplicateGroup | true>, undo?: () => Promise<unknown>) => {
     setBusy(true)
@@ -131,10 +131,35 @@ export function Selections() {
     void apply(d === 'keep' ? `${m.filename} kept` : d === 'reject' ? `${m.filename} left out` : `${m.filename} back to the automatic choice`,
       async () => { await call(px.selection.set(m.imageId, d)); return refreshed() }, async () => { await call(px.selection.set(m.imageId, prev)); return refreshed() })
   }
+  /** Enter in the viewer: keep this shot, leave out the rest (which checks the group) and open the next group. */
+  const acceptPick = (g: DuplicateGroup, imageId: number) => {
+    const items = g.members.map((m) => ({ imageId: m.imageId, decision: (m.imageId === imageId ? 'keep' : 'reject') as 'keep' | 'reject' }))
+    const prev = g.members.map((m) => ({ imageId: m.imageId, decision: m.selection && !m.selection.auto ? (m.selection.decision as 'keep' | 'reject') : null }))
+    const name = g.members.find((m) => m.imageId === imageId)?.filename ?? 'Shot'
+    void apply(`${name} kept, ${g.members.length - 1} other shot${g.members.length === 2 ? '' : 's'} left out`,
+      async () => {
+        await call(px.selection.setMany(items))
+        return (await call(px.groups.get(g.id))) ?? (true as const)
+      },
+      async () => {
+        await call(px.selection.setMany(prev))
+        return (await call(px.groups.get(g.id))) ?? (true as const)
+      })
+    const i = groups.findIndex((x) => x.id === g.id)
+    const next = groups.slice(i + 1).find((x) => !x.dismissed)
+    if (next) {
+      const lead = next.members.filter((m) => m.selection?.decision === 'keep').sort((a, b) => (b.quality?.score ?? 0) - (a.quality?.score ?? 0))[0]
+        ?? next.members.find((m) => m.imageId === next.representativeId) ?? next.members[0]
+      setViewer({ groupId: next.id, imageId: lead.imageId }); setFocus({ group: next, imageId: lead.imageId })
+    } else {
+      setViewer(null)
+      toast('success', more ? 'Last loaded group done. Load more groups to carry on.' : 'That was the last group.')
+    }
+  }
   const focusGroup = focus ? groups.find((g) => g.id === focus.group.id) ?? focus.group : null
   const counts: { key: Filter; label: string; icon: ReactNode; n: number | undefined; sub?: string }[] = [
     { key: 'photos', label: 'All photos', icon: <ImageIcon />, n: sel?.total, sub: 'Review & cull with the keyboard' },
-    { key: 'review', label: 'Needs review', icon: <TriangleAlert />, n: summary?.needsReview },
+    { key: 'review', label: 'To check', icon: <TriangleAlert />, n: sel?.groupsToCheck, sub: 'Groups with a close call or uncertain grouping' },
     { key: 'exact', label: 'Exact duplicates', icon: <Copy />, n: summary?.exact.groups, sub: summary ? `${formatCount(summary.exact.photos)} photos` : undefined },
     { key: 'identical', label: 'Visually identical', icon: <Layers />, n: summary?.identical.groups, sub: summary ? `${formatCount(summary.identical.photos)} photos` : undefined },
     { key: 'similar', label: 'Similar shots', icon: <Sparkles />, n: summary?.similar.groups, sub: summary ? `${formatCount(summary.similar.photos)} photos` : undefined },
@@ -236,6 +261,7 @@ export function Selections() {
             </Card>
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
+          {filter === 'review' && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain, or a shot is a close call, a tie or has unreadable eyes. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens.</p>}
           {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
@@ -248,8 +274,8 @@ export function Selections() {
           : filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
             : moments.map((m) => <MomentCard key={m.id} m={m} projectId={projectId} />))
           : groups.length === 0 ? (
-            <Card className="p-6"><EmptyState icon={<Check />} title={filter === 'review' ? 'No groups need review' : 'No groups here'}
-              body={filter === 'review' ? 'Every group was identified with high confidence or has been reviewed.' : 'Pixvani did not find any groups of this kind.'} /></Card>
+            <Card className="p-6"><EmptyState icon={<Check />} title={filter === 'review' ? 'Nothing left to check' : 'No groups here'}
+              body={filter === 'review' ? 'Every group is either clear-cut or checked by you.' : 'Pixvani did not find any groups of this kind.'} /></Card>
           ) : groups.map((g) => (
             <GroupCard key={g.id} g={g} projectId={projectId} disabled={locked || busy} focusId={focus?.group.id === g.id ? focus.imageId : null}
               faces={showFaces ? faces : {}} selected={mergeSel.includes(g.id)} onSelect={(on) => setMergeSel((s) => (on ? [...s, g.id] : s.filter((x) => x !== g.id)))}
@@ -278,7 +304,7 @@ export function Selections() {
         onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
       {viewer && (() => {
         const vg = groups.find((g) => g.id === viewer.groupId)
-        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} faces={faces} onDecide={locked || busy ? undefined : decide}
+        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} faces={faces} onDecide={locked || busy ? undefined : decide} onAccept={locked || busy ? undefined : (id) => acceptPick(vg, id)}
           onMove={(imageId) => { setViewer({ groupId: vg.id, imageId }); setFocus({ group: vg, imageId }) }} onClose={() => setViewer(null)} />
       })()}
     </div>
@@ -294,8 +320,9 @@ const PREVIEWABLE = /\.(jpe?g|png|webp)$/i
  * a faces grid (every shot's main faces in rows) for large group photos, and Keep / Leave out.
  * Keys: ← → move · P keep · X leave out · A automatic · C compare · V compare with kept/previous · F faces grid · Esc close.
  */
-function GroupViewer({ g, projectId, imageId, faces, onDecide, onMove, onClose }: {
-  g: DuplicateGroup; projectId: number; imageId: number; faces: FaceMap; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void; onMove: (id: number) => void; onClose: () => void
+function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove, onClose }: {
+  g: DuplicateGroup; projectId: number; imageId: number; faces: FaceMap; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void
+  onAccept?: (imageId: number) => void; onMove: (id: number) => void; onClose: () => void
 }) {
   const [compare, setCompare] = useState(false)
   const [vsPrev, setVsPrev] = useState(false)
@@ -310,8 +337,8 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onMove, onClose }
   const useVsPrev = vsPrev || lead.imageId === cur.imageId
   const other = compare && n > 1 ? (useVsPrev ? prev : lead) : null
   const otherLabel = other ? (useVsPrev ? 'Previous shot' : 'Kept shot') : ''
-  const keys = useRef({ cur, onDecide, onMove, onClose, idx })
-  keys.current = { cur, onDecide, onMove, onClose, idx }
+  const keys = useRef({ cur, onDecide, onAccept, onMove, onClose, idx })
+  keys.current = { cur, onDecide, onAccept, onMove, onClose, idx }
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const k = keys.current, n = g.members.length
@@ -323,6 +350,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onMove, onClose }
       else if (key === 'c') { setGrid(false); setCompare((c) => !c) }
       else if (key === 'v') { setGrid(false); setCompare(true); setVsPrev((v) => !v) }
       else if (key === 'f') setGrid((v) => !v)
+      else if (key === 'enter' && k.onAccept && g.members.length > 1) k.onAccept(k.cur.imageId)
       else if (k.onDecide && key === 'p') k.onDecide(k.cur, 'keep')
       else if (k.onDecide && key === 'x') k.onDecide(k.cur, 'reject')
       else if (k.onDecide && key === 'a') k.onDecide(k.cur, null)
@@ -369,6 +397,8 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onMove, onClose }
           {d.decision !== 'reject' && <Button size="sm" variant="secondary" icon={<X className="size-4" />} onClick={() => onDecide(cur, 'reject')}>Leave out (X)</Button>}
           {!d.auto && <Button size="sm" variant="ghost" onClick={() => onDecide(cur, null)}>Automatic (A)</Button>}
         </>}
+        {onAccept && n > 1 && <Button size="sm" icon={<Check className="size-4" />} onClick={() => onAccept(cur.imageId)}
+          title="Keep this shot, leave out the other shots of this group (nothing is deleted) and open the next group">Keep only this · next group (Enter)</Button>}
       </div>
       <div className="flex gap-2 px-4 pb-3 overflow-x-auto">
         {g.members.map((m) => (
@@ -380,7 +410,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onMove, onClose }
           </button>
         ))}
       </div>
-      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · Esc close. Nothing is deleted.</p>
+      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep only this, next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · Esc close. Nothing is deleted.</p>
     </div>
   )
 }

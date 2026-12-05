@@ -81,6 +81,7 @@ const api: PixvaniApi = {
   selection: {
     summary: (id) => invoke(IPC.selSummary, id),
     set: (img, d) => invoke(IPC.selSet, img, d),
+    setMany: (items) => invoke(IPC.selSetMany, items),
     setMode: (id, m) => invoke(IPC.selSetMode, id, m),
     reset: (id) => invoke(IPC.selReset, id),
     photos: (id) => invoke(IPC.selPhotos, id),
