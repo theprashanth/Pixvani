@@ -57,7 +57,7 @@ def handle(msg: dict) -> tuple[str, bool]:
             return err(msg["id"], typ, "payload needs path:str and crop_out:str"), False
         from pixvani_engine.faces.analyze import reference_face
 
-        return ok(msg["id"], typ, reference_face(p["path"], p["crop_out"])), False
+        return ok(msg["id"], typ, reference_face(p["path"], p["crop_out"], all_faces=bool(p.get("all_faces")))), False
     if typ == "analyze_quality":
         items = msg["payload"].get("items")
         if not isinstance(items, list) or len(items) > 64 or not all(

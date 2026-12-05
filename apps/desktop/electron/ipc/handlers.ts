@@ -4,7 +4,7 @@ import path from 'node:path'
 import { existsSync } from 'node:fs'
 import { z } from 'zod'
 import { IPC } from '@shared/contracts/ipc'
-import type { AppNotification, Result } from '@shared/types'
+import type { AppNotification, PersonLabel, Result } from '@shared/types'
 import type { Db } from '../../../../database/connection'
 import { getPreferences, setPreferences } from '../../../../database/repositories/preferences'
 import {
@@ -23,7 +23,7 @@ import { getExport, listExports } from '../../../../database/repositories/export
 import { clearThumbnails, listImages, scanSummary } from '../../../../database/repositories/images'
 import { listJobEvents } from '../../../../database/repositories/jobs'
 import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGroups, removeFromGroup, resetGroup, setRepresentative, splitGroup, uniqueCount } from '../../../../database/repositories/groups'
-import { clearFacialData, faceStats, facesForImages, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
+import { clearFacialData, faceStats, facesForImages, facesOfPerson, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
 import { listMoments, momentCount } from '../../../../database/repositories/moments'
 import { clearOverrides, listGroupsToCheck, listReviewPhotos, setFavourite, selectionSummary, setOverride, setOverrides, setProjectMode } from '../../../../database/repositories/selection'
@@ -287,6 +287,7 @@ export function registerHandlers(ctx: HandlerContext) {
   handle(IPC.facesSummary, (id: unknown) => faceStats(db, v.id.parse(id)))
   handle(IPC.facesForImages, (ids: unknown) => facesForImages(db, z.array(v.id).max(500).parse(ids)))
   handle(IPC.facesPeople, (id: unknown) => listPeople(db, v.id.parse(id)))
+  handle(IPC.facesOfPerson, (cid: unknown, n: unknown) => facesOfPerson(db, v.id.parse(cid), z.number().int().min(1).max(60).parse(n)))
   handle(IPC.facesSetLabel, (cid: unknown, label: unknown) => {
     setPersonLabel(db, v.id.parse(cid), z.enum(['bride', 'groom', 'family', 'friend', 'relative']).nullable().parse(label))
     return true as const
@@ -365,27 +366,40 @@ export function registerHandlers(ctx: HandlerContext) {
     const dir = path.join(ctx.refsDir, String(projectId))
     const failed: { name: string; error: string }[] = []
     let added = 0
+    // Family: a group photo is fine — every clear face in it becomes a family reference, except faces that match
+    // the bride or groom already added. Bride and groom need a photo where that one person is the largest face.
+    const group = lab === 'family'
+    let skipped = 0
     for (const [i, f] of files.entries()) {
       const name = `${Date.now()}-${i}.jpg`
-      let r: { ok: boolean; embedding?: string; error?: string; models_missing?: boolean }
+      let r: { ok: boolean; embedding?: string; faces_out?: { embedding: string; crop: string }[]; error?: string; models_missing?: boolean }
       try {
-        r = await engine.request('reference_face', { path: f, crop_out: path.join(dir, name) }, 60000) as typeof r
+        r = await engine.request('reference_face', { path: f, crop_out: path.join(dir, name), all_faces: group }, 60000) as typeof r
       } catch (e) { throw new Error(`AI engine error: ${(e as Error).message}`) }
       if (r.models_missing) throw new Error('The face models are not installed. Install AI models in Settings → AI Engine first.')
-      if (!r.ok || !r.embedding) { failed.push({ name: path.basename(f), error: r.error ?? 'Could not read this photo.' }); continue }
-      const emb = new Uint8Array(Buffer.from(r.embedding, 'base64'))
-      const other = conflictingReference(db, projectId, lab, emb)
-      if (other) {
-        await rm(path.join(dir, name), { force: true })
-        failed.push({ name: path.basename(f), error: `The main face in this photo looks like the ${other} you already added. Choose a photo where the ${lab === 'family' ? 'family member' : lab} is the largest face.` })
+      const found = r.ok ? (r.faces_out ?? (r.embedding ? [{ embedding: r.embedding, crop: name }] : [])) : []
+      if (!found.length) { failed.push({ name: path.basename(f), error: r.error ?? 'Could not read this photo.' }); continue }
+      let fromThis = 0
+      let other: PersonLabel | null = null
+      for (const face of found) {
+        const emb = new Uint8Array(Buffer.from(face.embedding, 'base64'))
+        const crop = path.basename(face.crop)
+        const conflict = conflictingReference(db, projectId, lab, emb)
+        if (conflict) { other = conflict; skipped++; await rm(path.join(dir, crop), { force: true }); continue }
+        addReference(db, projectId, lab, path.basename(f), crop, emb)
+        fromThis++
+      }
+      if (!fromThis) {
+        failed.push({ name: path.basename(f), error: group
+          ? `Every face in this photo looks like the ${other} you already added.`
+          : `The main face in this photo looks like the ${other} you already added. Choose a photo where the ${lab} is the largest face.` })
         continue
       }
-      addReference(db, projectId, lab, path.basename(f), name, emb)
       pickedRefs.delete(f)
-      added++
+      added += fromThis
     }
     const matched = applyReferenceLabels(db, projectId)
-    return { added, failed, matched }
+    return { added, failed, matched, skipped }
   })
   handle(IPC.refsRemove, async (id: unknown) => {
     const r = removeReference(db, v.id.parse(id))

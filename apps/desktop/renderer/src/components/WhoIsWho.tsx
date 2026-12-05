@@ -1,6 +1,6 @@
 import { Plus, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { PersonLabel, ReferenceFace } from '@shared/types'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { PersonCluster, PersonLabel, ReferenceFace } from '@shared/types'
 import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
 
@@ -8,7 +8,7 @@ import { useApp } from '../stores/app'
 export const REF_SLOTS: { label: PersonLabel; title: string; hint: string }[] = [
   { label: 'bride', title: 'Bride', hint: '1–3 clear face photos' },
   { label: 'groom', title: 'Groom', hint: '1–3 clear face photos' },
-  { label: 'family', title: 'Family', hint: 'one photo per person' }
+  { label: 'family', title: 'Family', hint: 'group photos are fine' }
 ]
 
 export const refUrl = (projectId: number, crop: string) => `pixvani-media://ref/${projectId}/${encodeURIComponent(crop)}`
@@ -24,8 +24,10 @@ const base = (p: string) => p.split(/[\\/]/).pop() ?? p
  * With a projectId the photos are added at once. Without one (New Project wizard) the chosen files are kept in
  * `pending` and added after the project is created.
  */
-export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled }: {
+export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled, people, renderPerson }: {
   projectId?: number; pending?: PendingRefs; onPending?: (p: PendingRefs) => void; onChanged?: () => void; disabled?: boolean
+  /** People found in the project: those labelled by hand show in their slot too (renderPerson draws one). */
+  people?: PersonCluster[]; renderPerson?: (p: PersonCluster) => ReactNode
 }) {
   const toast = useApp((s) => s.toast)
   const [refs, setRefs] = useState<ReferenceFace[]>([])
@@ -42,7 +44,9 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled }:
       setBusy(label)
       const r = await call(api().references.add(projectId, label, paths))
       for (const f of r.failed) toast('warning', `${f.name}: ${f.error}`)
-      if (r.added) toast('success', r.matched ? `${r.matched} ${r.matched === 1 ? 'person' : 'people'} in this project matched to your reference photos.` : 'Reference photo added. People are matched after face analysis.')
+      const faces = r.added > paths.length ? ` (${r.added} faces)` : ''
+      const left = r.skipped ? ` ${r.skipped} face${r.skipped === 1 ? '' : 's'} left out because they match the bride or groom.` : ''
+      if (r.added) toast('success', (r.matched ? `${r.matched} ${r.matched === 1 ? 'person' : 'people'} in this project matched to your reference photos${faces}.` : `Reference photo added${faces}. People are matched after face analysis.`) + left)
       await reload(); onChanged?.()
     } catch (e) { toast('error', (e as Error).message) } finally { setBusy(null) }
   }
@@ -55,11 +59,13 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled }:
       {REF_SLOTS.map((s) => {
         const mine = refs.filter((r) => r.label === s.label)
         const queued = pending?.[s.label] ?? []
-        const matched = mine[0]?.matchedPeople ?? 0
+        const byHand = people?.filter((p) => p.label === s.label && p.labelSource === 'user') ?? []
+        // Everyone with this label: matched to a reference or marked by hand in People.
+        const matched = people ? people.filter((p) => p.label === s.label).length : (mine[0]?.matchedPeople ?? 0)
         return (
           <div key={s.label} className="rounded-lg border border-line p-2 min-w-0">
             <div className="text-[12px] font-semibold">{s.title}</div>
-            <div className="text-[10px] text-muted">{projectId && mine.length ? `${matched} ${matched === 1 ? 'person' : 'people'} matched` : s.hint}</div>
+            <div className="text-[10px] text-muted">{projectId && (mine.length || matched) ? `${matched} ${matched === 1 ? 'person' : 'people'}` : s.hint}</div>
             <div className="flex flex-wrap gap-1 mt-1.5">
               {projectId && mine.map((r) => (
                 <div key={r.id} className="relative group" title={r.sourceName ?? ''}>
@@ -67,6 +73,7 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled }:
                   {!disabled && <button aria-label="Remove reference photo" onClick={() => void remove(r)} className="absolute -top-1 -right-1 hidden group-hover:flex size-4 rounded-full bg-card border border-line items-center justify-center"><X className="size-3" /></button>}
                 </div>
               ))}
+              {renderPerson && byHand.map((p) => <div key={`p${p.id}`} title="Marked by you in People">{renderPerson(p)}</div>)}
               {queued.map((p, i) => (
                 <span key={p + i} className="text-[10px] px-1.5 py-0.5 rounded bg-bg flex items-center gap-1 max-w-full" title={p}>
                   <span className="truncate">{base(p)}</span>

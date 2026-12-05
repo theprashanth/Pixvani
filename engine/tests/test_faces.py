@@ -77,6 +77,13 @@ class AnalyzeTests(unittest.TestCase):
             self.assertTrue(r.get("no_face"))
             self.assertFalse(os.path.exists(crop))
             self.assertTrue(analyze.reference_face("/nonexistent/x.jpg", crop).get("missing"))
+            g = analyze.reference_face(p, crop, all_faces=True)  # group mode refuses a faceless photo the same way
+            self.assertFalse(g["ok"])
+            self.assertTrue(g.get("no_face"))
+            self.assertEqual(os.listdir(d), ["sky.jpg"])
+
+    def test_group_crop_paths_are_numbered_beside_the_base(self):
+        self.assertEqual(analyze.group_crop_path("/r/1/123-0.jpg", 2), "/r/1/123-0-2.jpg")
 
     def test_missing_file_is_reported(self):
         r = analyze.analyze_batch([{"id": 2, "path": "/nonexistent/x.jpg"}], 1)[0]

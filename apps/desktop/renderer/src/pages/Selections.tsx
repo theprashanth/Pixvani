@@ -1,12 +1,12 @@
 import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, Grid3x3, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SELECTION_MODES } from '@shared/constants'
-import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonLabel, SimilaritySensitivity } from '@shared/types'
+import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonFace, PersonLabel, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
 import { ReviewGrid, origUrl } from '../components/ReviewGrid'
 import { FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
-import { Button, Card, ConfirmDialog, EmptyState } from '../components/ui'
+import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
@@ -44,6 +44,28 @@ export function Selections() {
   const [faces, setFaces] = useState<FaceMap>({})
   const [faceSummary, setFaceSummary] = useState<FaceSummary | null>(null)
   const [people, setPeople] = useState<PersonCluster[]>([])
+  const [person, setPerson] = useState<PersonCluster | null>(null)
+  const groupsRef = useRef<DuplicateGroup[]>([])
+  groupsRef.current = groups
+  /** Labels change the scores (the bride and groom count 3×), and scores are computed live: re-read the selection
+   *  summary and the groups on screen, in place, so the list and scroll position stay. */
+  const recheck = async () => {
+    if (!projectId) return
+    const px = api()
+    void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)
+    const shown = groupsRef.current
+    const fresh = await Promise.all(shown.map((g) => call(px.groups.get(g.id)).catch(() => null)))
+    const byId = new Map(fresh.filter((g): g is DuplicateGroup => !!g).map((g) => [g.id, g]))
+    setGroups((gs) => gs.map((g) => byId.get(g.id) ?? g))
+  }
+  const labelPerson = async (p: PersonCluster, l: PersonLabel | null) => {
+    try {
+      await call(api().faces.setLabel(p.id, l))
+      const up = (x: PersonCluster) => (x.id === p.id ? { ...x, label: l, labelSource: 'user' as const } : x)
+      setPeople((ps) => ps.map(up)); setPerson((cur) => (cur ? up(cur) : cur))
+      void recheck()
+    } catch (err) { toast('error', (err as Error).message) }
+  }
   const [showFaces, setShowFaces] = useState(true)
   const [mergeSel, setMergeSel] = useState<number[]>([])
   const [clearFaces, setClearFaces] = useState(false)
@@ -172,7 +194,7 @@ export function Selections() {
 
       <div className="grid grid-cols-[240px_minmax(0,1fr)] 2xl:grid-cols-[240px_minmax(0,1fr)_320px] gap-6 items-start">
         {/* Left panel */}
-        <div className="flex flex-col gap-4 sticky top-4">
+        <div className="flex flex-col gap-4 sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain pr-1 -mr-1" data-testid="side-menu">
           <Card className="p-4">
             <label htmlFor="sel-project" className="text-[12px] text-fg-2">Project</label>
             <select id="sel-project" className="mt-1 w-full h-10 px-2 rounded-btn border border-line bg-card text-[14px] font-semibold" value={projectId} onChange={(e) => { setProjectId(Number(e.target.value)); setFocus(null); setFilter('review'); setAutoPicked(false) }}>
@@ -232,9 +254,11 @@ export function Selections() {
                 <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-[220px] overflow-auto">
                   {people.slice(0, 40).map((p) => (
                     <div key={p.id} className="flex flex-col items-center gap-0.5" title={`Seen in ${p.photoCount} photo(s)${p.labelSource === 'reference' ? ' · matched to your reference photos' : ''}`}>
-                      {p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} /> : <div className="size-11 rounded-full bg-bg" />}
+                      <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full hover:ring-2 hover:ring-primary focus-visible:ring-2 focus-visible:ring-primary outline-none">
+                        {p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} /> : <div className="size-11 rounded-full bg-bg" />}
+                      </button>
                       <select aria-label="Optional label" className={cx('w-full text-[9px] bg-transparent text-center', p.labelSource === 'reference' ? 'text-primary' : 'text-fg-2')} value={p.label ?? ''} disabled={locked}
-                        onChange={async (e) => { const l = (e.target.value || null) as PersonLabel | null; try { await call(px.faces.setLabel(p.id, l)); setPeople((ps) => ps.map((x) => (x.id === p.id ? { ...x, label: l, labelSource: 'user' } : x))) } catch (err) { toast('error', (err as Error).message) } }}>
+                        onChange={(e) => void labelPerson(p, (e.target.value || null) as PersonLabel | null)}>
                         <option value="">{p.photoCount}×</option>
                         {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
                       </select>
@@ -245,7 +269,8 @@ export function Selections() {
             )}
             <div className="text-[12px] font-semibold mt-3 mb-1">Who's who</div>
             <p className="text-[11px] text-muted mb-1.5">Reference photos label matching people (blue). Your own labels always win.</p>
-            <WhoIsWho projectId={projectId} disabled={locked} onChanged={() => void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined)} />
+            <WhoIsWho projectId={projectId} people={people} disabled={locked}
+              renderPerson={(p) => <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full outline-none ring-2 ring-fg-2/30 hover:ring-primary">{p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} size="size-9" /> : <div className="size-9 rounded-full bg-bg" />}</button>} onChanged={() => { void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined); void recheck() }} />
             <label className="flex items-center gap-2 text-[12px] mt-3"><input type="checkbox" checked={showFaces} onChange={(e) => setShowFaces(e.target.checked)} />Show face boxes</label>
             <button className="text-[11px] text-muted hover:text-error mt-2 underline" disabled={locked} onClick={() => setClearFaces(true)}>Clear facial data for this project</button>
           </Card>
@@ -291,7 +316,7 @@ export function Selections() {
         </div>
 
         {/* Right panel */}
-        <div className="hidden 2xl:block sticky top-4">
+        <div className="hidden 2xl:block sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain">
           <Card className="p-4">
             {focus ? <PhotoDetails group={focusGroup!} onDecide={locked || busy ? undefined : decide} imageId={focus.imageId} projectId={projectId} faces={showFaces ? faces[focus.imageId] ?? [] : []} /> : (
               <div className="text-center py-10 text-[13px] text-muted"><Eye className="size-6 mx-auto mb-2" />Select a photo to see its details.</div>
@@ -299,6 +324,7 @@ export function Selections() {
           </Card>
         </div>
       </div>
+      {person && <PersonView projectId={projectId} person={person} locked={locked} onClose={() => setPerson(null)} onLabel={(l) => void labelPerson(person, l)} />}
       <ConfirmDialog open={clearFaces} onClose={() => setClearFaces(false)} title="Clear facial data for this project?" confirmLabel="Clear facial data" danger
         body={<p className="text-[14px]">Permanently deletes the detected faces, face and scene embeddings and person clusters (with your labels) of this project. Photos, groups and your review decisions are kept.</p>}
         onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
@@ -446,11 +472,68 @@ function FaceFrame({ projectId, m, faces, className }: { projectId: number; m: D
   )
 }
 
-function FaceCrop({ projectId, imageId, box }: { projectId: number; imageId: number; box: { x: number; y: number; w: number; h: number } }) {
+/**
+ * "Who is this?": one person larger. The clearest photo of them with their face marked, and their other clear faces
+ * underneath (click one to show that photo). The label can be set here too.
+ */
+function PersonView({ projectId, person, locked, onClose, onLabel }: {
+  projectId: number; person: PersonCluster; locked: boolean; onClose: () => void; onLabel: (l: PersonLabel | null) => void
+}) {
+  const toast = useApp((s) => s.toast)
+  const [faces, setFaces] = useState<PersonFace[] | null>(null)
+  const [at, setAt] = useState(0)
+  const [orig, setOrig] = useState(true)
+  useEffect(() => {
+    let live = true
+    setFaces(null); setAt(0)
+    call(api().faces.ofPerson(person.id, 24)).then((f) => { if (live) setFaces(f) }).catch((e) => { if (live) { setFaces([]); toast('error', (e as Error).message) } })
+    return () => { live = false }
+  }, [person.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setOrig(true), [at])
+  const f = faces?.[at]
+  return (
+    <Modal open onClose={onClose} width={760} title={person.label ? `${person.label[0].toUpperCase()}${person.label.slice(1)}` : 'Who is this?'}>
+      <div className="flex items-center gap-3 text-[12px] mb-2">
+        <span>Seen in {formatCount(person.photoCount)} photo{person.photoCount === 1 ? '' : 's'}{person.labelSource === 'reference' ? ' · matched to your reference photos' : ''}</span>
+        <label className="ml-auto flex items-center gap-1.5">Label
+          <select aria-label="Label for this person" className="h-7 px-2 rounded border border-line bg-card text-fg" value={person.label ?? ''} disabled={locked}
+            onChange={(e) => onLabel((e.target.value || null) as PersonLabel | null)}>
+            <option value="">none</option>
+            {LABELS.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="h-[48vh] rounded-lg bg-black/90 flex items-center justify-center overflow-hidden">
+        {!faces ? <span className="size-5 rounded-full border-2 border-white/70 border-t-transparent animate-spin" />
+          : !f ? <span className="text-white/70 text-[12px]">No faces to show.</span>
+          : (
+            <div className="relative max-h-full max-w-full inline-flex">
+              <img key={`${f.imageId}-${orig}`} src={orig ? origUrl(f.imageId) : thumbUrl(projectId, f.imageId)} alt={f.fileName} onError={() => setOrig(false)}
+                className="max-h-[48vh] max-w-full object-contain" />
+              <div className="absolute border-2 border-primary rounded shadow-[0_0_0_9999px_rgba(0,0,0,0.25)] pointer-events-none"
+                style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` }} />
+            </div>
+          )}
+      </div>
+      {f && <div className="text-[11px] text-muted mt-1 truncate">{f.fileName}</div>}
+      {faces && faces.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 mt-2" data-testid="person-faces">
+          {faces.map((x, i) => (
+            <button key={x.imageId} aria-label={`Show ${x.fileName}`} onClick={() => setAt(i)} className={cx('rounded-full outline-none', i === at ? 'ring-2 ring-primary' : 'hover:ring-2 hover:ring-line')}>
+              <FaceCrop projectId={projectId} imageId={x.imageId} box={x} />
+            </button>
+          ))}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+function FaceCrop({ projectId, imageId, box, size = 'size-11' }: { projectId: number; imageId: number; box: { x: number; y: number; w: number; h: number }; size?: string }) {
   // Scale the thumbnail so the face box fills a small circle.
   const s = 1 / Math.max(box.w, box.h, 0.01)
   return (
-    <div className="size-11 rounded-full overflow-hidden bg-bg relative">
+    <div className={cx(size, 'rounded-full overflow-hidden bg-bg relative')}>
       <img src={thumbUrl(projectId, imageId)} alt="" className="absolute max-w-none" style={{ width: `${s * 100}%`, height: `${s * 100}%`, left: `${-box.x * s * 100 + (100 - box.w * s * 100) / 2}%`, top: `${-box.y * s * 100 + (100 - box.h * s * 100) / 2}%` }} />
     </div>
   )

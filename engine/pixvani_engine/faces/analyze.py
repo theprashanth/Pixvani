@@ -29,6 +29,8 @@ FULL_THRESHOLD = 0.6
 TILE_THRESHOLD = 0.8
 MIN_FACE_PX = 12
 REF_SECOND_FACE = 0.7  # reference photos: refuse when a second face is at least this size relative to the largest
+REF_GROUP_MIN_PX = 40  # group reference photos (family): a face is used when its short side is at least this many px ...
+REF_GROUP_REL = 0.4  # ... and at least this size relative to the largest face (skips blurred faces in the background)
 
 _local = threading.local()
 _dino_lock = threading.Lock()
@@ -188,11 +190,35 @@ def analyze_batch(items: list[dict[str, Any]], workers: int = 3) -> list[dict[st
     return list(_pool.map(analyze_one, items))
 
 
-def reference_face(path: str, crop_out: str, crop_side: int = 256) -> dict[str, Any]:
+def _ref_crop(im: np.ndarray, r: np.ndarray, crop_out: str, crop_side: int) -> None:
+    H, W = im.shape[:2]
+    cx, cy, s = float(r[0] + r[2] / 2), float(r[1] + r[3] / 2), float(max(r[2], r[3])) * 1.6
+    x0, y0, x1, y1 = int(max(0, cx - s / 2)), int(max(0, cy - s / 2)), int(min(W, cx + s / 2)), int(min(H, cy + s / 2))
+    crop = cv2.resize(im[y0:y1, x0:x1], (crop_side, crop_side), interpolation=cv2.INTER_AREA)
+    os.makedirs(os.path.dirname(crop_out), exist_ok=True)
+    cv2.imwrite(crop_out, crop, [cv2.IMWRITE_JPEG_QUALITY, 88])
+
+
+def _ref_embedding(rec: Any, im: np.ndarray, r: np.ndarray) -> str:
+    feat = rec.feature(rec.alignCrop(im, r)).ravel()
+    return b64(feat / (np.linalg.norm(feat) + 1e-9))
+
+
+def group_crop_path(crop_out: str, k: int) -> str:
+    """Crop path of face k of a group reference photo: <crop_out without .jpg>-<k>.jpg."""
+    root, ext = os.path.splitext(crop_out)
+    return f"{root}-{k}{ext or '.jpg'}"
+
+
+def reference_face(path: str, crop_out: str, crop_side: int = 256, all_faces: bool = False) -> dict[str, Any]:
     """A user-supplied reference photo of one person (bride, groom, family): the largest face's SFace embedding.
 
-    The source is only read. A square face crop (JPEG, crop_side px) is written to crop_out for display; crop_out must
-    be inside the app's data folder (checked by the caller).
+    With all_faces (a family group photo), every clear face instead: each face whose short side is at least
+    REF_GROUP_MIN_PX and REF_GROUP_REL of the largest, largest first, as out["faces_out"] = [{embedding, crop}], crops
+    written to group_crop_path(crop_out, k).
+
+    The source is only read. Square face crops (JPEG, crop_side px) are written for display; crop_out must be inside
+    the app's data folder (checked by the caller).
     """
     out: dict[str, Any] = {"ok": False}
     try:
@@ -205,20 +231,27 @@ def reference_face(path: str, crop_out: str, crop_side: int = 256) -> dict[str, 
             return out
         faces.sort(key=lambda f: -float(f[2] * f[3]))
         r = faces[0]
+        side = lambda f: float(min(f[2], f[3]))  # noqa: E731
+        if all_faces:
+            keep = [f for f in faces if side(f) >= REF_GROUP_MIN_PX and side(f) >= REF_GROUP_REL * side(r)]
+            if not keep:
+                out["error"] = "The faces in this photo are too small. Choose a photo where the faces are large and clear."
+                out["no_face"] = True
+                return out
+            got = []
+            for k, f in enumerate(keep):
+                crop = group_crop_path(crop_out, k)
+                _ref_crop(im, f, crop, crop_side)
+                got.append({"embedding": _ref_embedding(rec, im, f), "crop": os.path.basename(crop), "size_px": round(side(f), 1)})
+            out.update({"ok": True, "faces_out": got, "faces": len(faces)})
+            return out
         # Another face nearly as large: we cannot tell which person the user means, so ask for a clearer photo.
-        if len(faces) > 1 and float(min(faces[1][2], faces[1][3])) >= REF_SECOND_FACE * float(min(r[2], r[3])):
+        if len(faces) > 1 and side(faces[1]) >= REF_SECOND_FACE * side(r):
             out["error"] = "This photo shows more than one person clearly. Choose a photo where only this person's face is large and clear."
             out["ambiguous"] = True
             return out
-        feat = rec.feature(rec.alignCrop(im, r)).ravel()
-        feat = feat / (np.linalg.norm(feat) + 1e-9)
-        H, W = im.shape[:2]
-        cx, cy, s = float(r[0] + r[2] / 2), float(r[1] + r[3] / 2), float(max(r[2], r[3])) * 1.6
-        x0, y0, x1, y1 = int(max(0, cx - s / 2)), int(max(0, cy - s / 2)), int(min(W, cx + s / 2)), int(min(H, cy + s / 2))
-        crop = cv2.resize(im[y0:y1, x0:x1], (crop_side, crop_side), interpolation=cv2.INTER_AREA)
-        os.makedirs(os.path.dirname(crop_out), exist_ok=True)
-        cv2.imwrite(crop_out, crop, [cv2.IMWRITE_JPEG_QUALITY, 88])
-        out.update({"ok": True, "embedding": b64(feat), "faces": len(faces), "size_px": round(float(min(r[2], r[3])), 1), "score": round(float(r[14]), 4)})
+        _ref_crop(im, r, crop_out, crop_side)
+        out.update({"ok": True, "embedding": _ref_embedding(rec, im, r), "faces": len(faces), "size_px": round(side(r), 1), "score": round(float(r[14]), 4)})
     except ModelsMissing as exc:
         out["error"] = str(exc)
         out["models_missing"] = True

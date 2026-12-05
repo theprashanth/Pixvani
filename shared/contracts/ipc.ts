@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -94,6 +94,8 @@ export interface PixvaniApi {
     summary(projectId: number): Promise<Result<FaceSummary>>
     forImages(imageIds: number[]): Promise<Result<Record<number, FaceBox[]>>>
     people(projectId: number): Promise<Result<PersonCluster[]>>
+    /** The clearest faces of one person (largest first), to see who they are. */
+    ofPerson(clusterId: number, limit: number): Promise<Result<PersonFace[]>>
     setLabel(clusterId: number, label: PersonLabel | null): Promise<Result<true>>
     /** Deletes face boxes, embeddings and person clusters. All projects when projectId is omitted. */
     clear(projectId?: number): Promise<Result<{ deleted: number }>>
@@ -190,6 +192,7 @@ export const IPC = {
   facesSummary: 'faces:summary',
   facesForImages: 'faces:forImages',
   facesPeople: 'faces:people',
+  facesOfPerson: 'faces:ofPerson',
   facesSetLabel: 'faces:setLabel',
   facesClear: 'faces:clear',
   selSummary: 'selection:summary',

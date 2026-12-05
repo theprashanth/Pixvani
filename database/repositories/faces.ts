@@ -1,4 +1,4 @@
-import type { FaceBox, PersonLabel } from '../../shared/types'
+import type { FaceBox, PersonFace, PersonLabel } from '../../shared/types'
 import { clusterPeople, eyeRatio } from '../../apps/desktop/electron/analysis/faces'
 import { transaction, type Db } from '../connection'
 import { faceStates, type QFace } from '../../apps/desktop/electron/analysis/quality'
@@ -108,6 +108,13 @@ export function listPeople(db: Db, projectId: number) {
       (SELECT COUNT(DISTINCT image_id) FROM faces WHERE cluster_id = c.id) photoCount
     FROM person_clusters c LEFT JOIN faces f ON f.id = c.cover_face_id WHERE c.project_id = ? ORDER BY c.face_count DESC, c.id`).all(projectId) as unknown as
     { id: number; label: PersonLabel | null; labelSource: 'user' | 'reference' | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }[]
+}
+
+/** The clearest faces of one person: largest first, one per photo, for the "who is this?" view. */
+export function facesOfPerson(db: Db, clusterId: number, limit: number): PersonFace[] {
+  return db.prepare(`SELECT f.image_id imageId, i.filename fileName, f.x, f.y, f.w, f.h FROM faces f JOIN images i ON i.id = f.image_id
+    WHERE f.cluster_id = ? AND f.id = (SELECT g.id FROM faces g WHERE g.image_id = f.image_id AND g.cluster_id = f.cluster_id ORDER BY g.size_px DESC LIMIT 1)
+    ORDER BY f.size_px DESC, f.id LIMIT ?`).all(clusterId, limit) as unknown as PersonFace[]
 }
 
 export function setPersonLabel(db: Db, clusterId: number, label: PersonLabel | null) {

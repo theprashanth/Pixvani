@@ -75,6 +75,7 @@ const api: PixvaniApi = {
     summary: (id) => invoke(IPC.facesSummary, id),
     forImages: (ids) => invoke(IPC.facesForImages, ids),
     people: (id) => invoke(IPC.facesPeople, id),
+    ofPerson: (c, n) => invoke(IPC.facesOfPerson, c, n),
     setLabel: (c, l) => invoke(IPC.facesSetLabel, c, l),
     clear: (id) => invoke(IPC.facesClear, id)
   },

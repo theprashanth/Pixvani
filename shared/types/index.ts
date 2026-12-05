@@ -277,8 +277,10 @@ export interface FaceBox { id: number; x: number; y: number; w: number; h: numbe
 /** A reference photo the user supplied for a role; matchedPeople = person clusters currently labelled from it. */
 /** A user-supplied photo of a known person (bride, groom, family). cropPath is a file name under the app's refs/<project>/ folder. */
 export interface ReferenceFace { id: number; label: PersonLabel; sourceName: string | null; cropPath: string | null; matchedPeople: number }
-export interface ReferenceAddResult { added: number; failed: { name: string; error: string }[]; matched: number }
+export interface ReferenceAddResult { added: number; failed: { name: string; error: string }[]; matched: number; /** Faces in a family group photo left out because they match the bride or groom. */ skipped?: number }
 /** labelSource: 'user' (set in the People panel, always wins) or 'reference' (matched to a reference photo). */
+/** One face of a person, box normalised 0..1 in the oriented photo. */
+export interface PersonFace { imageId: number; fileName: string; x: number; y: number; w: number; h: number }
 export interface PersonCluster { id: number; label: PersonLabel | null; labelSource: 'user' | 'reference' | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }
 
 export interface FaceSummary { analysed: number; pending: number; failed: number; faces: number; people: number }

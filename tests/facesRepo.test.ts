@@ -3,7 +3,7 @@ import { openDatabase, type Db } from '../database/connection'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
 import { getGroup, listGroups, loadDupItems, mergeGroups, replaceAutoGroups, splitGroup } from '../database/repositories/groups'
-import { clearFacialData, faceStats, facesForImages, listPeople, rebuildPersonClusters, saveFaceResults, setPersonLabel } from '../database/repositories/faces'
+import { clearFacialData, faceStats, facesForImages, facesOfPerson, listPeople, rebuildPersonClusters, saveFaceResults, setPersonLabel } from '../database/repositories/faces'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
 const vec = (d: number, hot: number, noise = 0) => {
@@ -44,6 +44,23 @@ describe('faces repository (migration 004)', () => {
     expect(clearFacialData(db, pid)).toBe(8)
     expect(faceStats(db, pid)).toMatchObject({ analysed: 0, faces: 0, people: 0, pending: 4 })
     expect(loadDupItems(db, pid)[0].faces).toBeNull()
+  })
+
+  it('lists one person\'s clearest faces, one per photo, largest first', () => {
+    const { db, pid, ids } = setup(3)
+    const big = (k: number, px: number) => ({ ...face(3, 0, k + 1), size_px: px })
+    // Photo 0 holds the person twice (a mirror): only the larger face counts.
+    saveFaceResults(db, pid, [
+      { id: ids[0], ok: true, faces: [big(0, 60), { ...big(0, 90), bbox: [0.5, 0.5, 0.1, 0.1] }], image_embedding: vec(384, 5) },
+      { id: ids[1], ok: true, faces: [big(1, 150)], image_embedding: vec(384, 5) },
+      { id: ids[2], ok: true, faces: [big(2, 40), face(9, 1, 3)], image_embedding: vec(384, 5) }
+    ])
+    rebuildPersonClusters(db, pid)
+    const p = listPeople(db, pid)[0] // the most-seen person
+    const got = facesOfPerson(db, p.id, 10)
+    expect(got.map((f) => f.imageId)).toEqual([ids[1], ids[0], ids[2]])
+    expect(got[1]).toMatchObject({ x: 0.5, y: 0.5, fileName: 'IMG_0.JPG' })
+    expect(facesOfPerson(db, p.id, 1)).toHaveLength(1)
   })
 
   it('a failed analysis is recorded as failed, and the photo still groups by hashes', () => {
