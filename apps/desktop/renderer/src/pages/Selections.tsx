@@ -172,6 +172,17 @@ export function Selections() {
     setGroups((gs) => gs.map((g) => (g.members.some((x) => x.imageId === m.imageId) ? { ...g, members: g.members.map((x) => (x.imageId === m.imageId ? { ...x, ...mk } : x)) } : g)))
     void call(px.selection.setMark(m.imageId, mk)).catch((e) => toast('error', (e as Error).message))
   }
+  /** "Keep all": every shot of the group is kept as the user's choice; undo puts the earlier choices back. */
+  const keepAll = (g: DuplicateGroup) => {
+    const prev = g.members.map((m) => ({ imageId: m.imageId, decision: m.selection && !m.selection.auto ? (m.selection.decision as 'keep' | 'reject') : null }))
+    void apply(`All ${g.members.length} shots kept`,
+      async () => {
+        // A choice for every shot already checks the group; not confirming it keeps Undo exact.
+        await call(px.selection.setMany(g.members.map((m) => ({ imageId: m.imageId, decision: 'keep' as const }))))
+        return (await call(px.groups.get(g.id))) ?? (true as const)
+      },
+      async () => { await call(px.selection.setMany(prev)); return (await call(px.groups.get(g.id))) ?? (true as const) })
+  }
   /** Enter in the viewer: keep this shot, leave out the rest (which checks the group) and open the next group. */
   const acceptPick = (g: DuplicateGroup, imageId: number) => {
     const items = g.members.map((m) => ({ imageId: m.imageId, decision: (m.imageId === imageId ? 'keep' : 'reject') as 'keep' | 'reject' }))
@@ -334,6 +345,7 @@ export function Selections() {
               onDecide={decide}
               onRemove={(imageId) => void apply('Photo removed from group', () => call(px.groups.removeMember(g.id, imageId)))}
               onConfirm={() => void apply('Group confirmed', () => call(px.groups.confirm(g.id)))}
+              onKeepAll={() => keepAll(g)}
               onDismiss={() => void apply('Marked as not duplicates — all photos kept as unique', () => call(px.groups.dismiss(g.id, true)), () => call(px.groups.dismiss(g.id, false)))}
               onReset={() => void apply('Your edits were reset; the next grouping run may regroup these photos', async () => { await call(px.groups.reset(g.id)); return true as const })} />
           ))}
@@ -576,9 +588,9 @@ function FaceCrop({ projectId, imageId, box, size = 'size-11' }: { projectId: nu
   )
 }
 
-function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect, onSplit, onOpen, onDecide, onRemove, onConfirm, onDismiss, onReset }: {
+function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect, onSplit, onOpen, onDecide, onRemove, onConfirm, onKeepAll, onDismiss, onReset }: {
   g: DuplicateGroup; projectId: number; disabled: boolean; focusId: number | null; faces: FaceMap; selected: boolean; onSelect: (on: boolean) => void; onSplit: (ids: number[]) => void
-  onOpen: (id: number) => void; onDecide: (m: DuplicateGroup['members'][number], d: 'keep' | 'reject' | null) => void; onRemove: (id: number) => void; onConfirm: () => void; onDismiss: () => void; onReset: () => void
+  onOpen: (id: number) => void; onDecide: (m: DuplicateGroup['members'][number], d: 'keep' | 'reject' | null) => void; onRemove: (id: number) => void; onConfirm: () => void; onKeepAll: () => void; onDismiss: () => void; onReset: () => void
 }) {
   const [splitting, setSplitting] = useState<number[] | null>(null)
   // Lead photo: the best kept shot (Phase 6 selection), else the representative.
@@ -646,6 +658,10 @@ function GroupCard({ g, projectId, disabled, focusId, faces, selected, onSelect,
           </div>
           <div className="flex flex-wrap gap-2 mt-3">
             {!g.dismissed && !g.manual && <Button size="sm" disabled={disabled} icon={<Check className="size-4" />} onClick={onConfirm}>Looks right</Button>}
+            {!g.dismissed && !g.members.every((m) => m.selection?.decision === 'keep' && !m.selection.auto) && (
+              <Button size="sm" variant="secondary" disabled={disabled} icon={<SquareCheckBig className="size-4" />} onClick={onKeepAll}
+                title="Keep every shot of this group (they stay grouped together)">Keep all</Button>
+            )}
             {!g.dismissed && <Button size="sm" variant="secondary" disabled={disabled} icon={<Ban className="size-4" />} onClick={onDismiss}>Not duplicates</Button>}
             {!g.dismissed && g.members.length > 2 && !splitting && <Button size="sm" variant="secondary" disabled={disabled} icon={<Scissors className="size-4" />} onClick={() => setSplitting([])}>Split…</Button>}
             {splitting && <>
