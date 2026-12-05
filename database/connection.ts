@@ -34,6 +34,8 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number[] 
 }
 
 export function transaction<T>(db: Db, fn: () => T): T {
+  // Inside another transaction: part of it (SQLite has no nested BEGIN).
+  if ((db as { isTransaction?: boolean }).isTransaction) return fn()
   db.exec('BEGIN IMMEDIATE')
   try {
     const out = fn()

@@ -71,6 +71,10 @@ const api: PixvaniApi = {
     split: (g, ids) => invoke(IPC.groupsSplit, g, ids)
   },
   moments: { list: (id, opts) => invoke(IPC.momentsList, id, opts) },
+  cameras: {
+    list: (id) => invoke(IPC.camerasList, id),
+    setOffset: (id, key, s) => invoke(IPC.camerasSetOffset, id, key, s)
+  },
   faces: {
     summary: (id) => invoke(IPC.facesSummary, id),
     forImages: (ids) => invoke(IPC.facesForImages, ids),

@@ -8,6 +8,7 @@ import { ReviewGrid } from '../components/ReviewGrid'
 import { FaceAvatar, FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
 import { FIT, ZoomImage, type ZoomView } from '../components/ZoomImage'
 import { ColorDot, markForKey, Stars } from '../components/Marks'
+import { CameraClocks } from '../components/CameraClocks'
 import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -47,6 +48,9 @@ export function Selections() {
   const [faceSummary, setFaceSummary] = useState<FaceSummary | null>(null)
   const [people, setPeople] = useState<PersonCluster[]>([])
   const [person, setPerson] = useState<PersonCluster | null>(null)
+  /** All photos narrowed to one person (cluster id). */
+  const [photoPerson, setPhotoPerson] = useState<number | null>(null)
+  useEffect(() => setPhotoPerson(null), [projectId])
   const [showSmall, setShowSmall] = useState(false)
   // Only people seen at least once clearly (front-facing, sharp, big enough) are listed; the rest are blurred, turned or
   // far away and cannot be recognised. Labelled people always show.
@@ -77,6 +81,8 @@ export function Selections() {
   const [mergeSel, setMergeSel] = useState<number[]>([])
   const [clearFaces, setClearFaces] = useState(false)
   const [moments, setMoments] = useState<Moment[]>([])
+  /** Bumped when a camera clock changes: the photo grid reloads in the new order. */
+  const [clockRev, setClockRev] = useState(0)
   const [sel, setSel] = useState<SelectionSummary | null>(null)
   const prefs = useApp((s) => s.prefs)
   const updatePrefs = useApp((s) => s.updatePrefs)
@@ -86,8 +92,9 @@ export function Selections() {
     if (!projectId) return
     const px = api()
     if (filter === 'photos') {
-      setSummary(await call(px.groups.summary(projectId))); setGroups([])
+      setSummary(await call(px.groups.summary(projectId))); setGroups([]); setMore(false)
       void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)
+      void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined)
       return
     }
     if (filter === 'moments') {
@@ -257,6 +264,7 @@ export function Selections() {
               onClick={() => void apply('Re-run grouping', async () => { await call(px.groups.regroup(projectId)); return true as const })}>Re-run grouping</Button>
             <p className="text-[11px] text-muted mt-2">Groups you edited are kept as they are.</p>
           </Card>
+          <CameraClocks projectId={projectId} locked={locked || busy} onChanged={() => { setClockRev((n) => n + 1); setPhotoPerson(null); /* regrouping renumbers people */ void load(false).catch((e) => toast('error', e.message)) }} />
           <Card className="p-4" data-testid="people">
             <div className="flex items-center gap-2 text-[13px] font-semibold"><Users className="size-4" />People</div>
             {faceSummary && faceSummary.analysed === 0 ? (
@@ -310,7 +318,9 @@ export function Selections() {
               <Button size="sm" disabled={mergeSel.length < 2 || locked || busy} onClick={() => { const ids = mergeSel; setMergeSel([]); void apply('Groups merged', async () => { await call(px.groups.merge(ids)); return true as const }) }}>Merge into one group</Button>
             </Card>
           )}
-          {filter === 'photos' ? <ReviewGrid key={projectId} projectId={projectId} locked={locked} onChanged={() => void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)} />
+          {filter === 'photos' ? <ReviewGrid key={`${projectId}:${clockRev}`} projectId={projectId} locked={locked}
+            people={shownPeople.some((p) => p.id === photoPerson) || photoPerson == null ? shownPeople : [...shownPeople, ...people.filter((p) => p.id === photoPerson)]}
+            person={photoPerson} onPerson={setPhotoPerson} renderAvatar={(p, size) => <PersonAvatar projectId={projectId} p={p} size={size} />} onChanged={() => void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)} />
           : filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
             : moments.map((m) => <MomentCard key={m.id} m={m} projectId={projectId} />))
           : groups.length === 0 ? (
@@ -339,7 +349,8 @@ export function Selections() {
           </Card>
         </div>
       </div>
-      {person && <PersonView projectId={projectId} person={person} locked={locked} onClose={() => setPerson(null)} onLabel={(l) => void labelPerson(person, l)} />}
+      {person && <PersonView projectId={projectId} person={person} locked={locked} onClose={() => setPerson(null)} onLabel={(l) => void labelPerson(person, l)}
+        onAllPhotos={() => { setPhotoPerson(person.id); setFilter('photos'); setPerson(null) }} />}
       <ConfirmDialog open={clearFaces} onClose={() => setClearFaces(false)} title="Clear facial data for this project?" confirmLabel="Clear facial data" danger
         body={<p className="text-[14px]">Permanently deletes the detected faces, face and scene embeddings and person clusters (with your labels) of this project. Photos, groups and your review decisions are kept.</p>}
         onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
@@ -496,8 +507,8 @@ function FaceFrame({ projectId, m, faces, className }: { projectId: number; m: D
  * "Who is this?": one person larger. The clearest photo of them with their face marked, and their other clear faces
  * underneath (click one to show that photo). The label can be set here too.
  */
-function PersonView({ projectId, person, locked, onClose, onLabel }: {
-  projectId: number; person: PersonCluster; locked: boolean; onClose: () => void; onLabel: (l: PersonLabel | null) => void
+function PersonView({ projectId, person, locked, onClose, onLabel, onAllPhotos }: {
+  projectId: number; person: PersonCluster; locked: boolean; onClose: () => void; onLabel: (l: PersonLabel | null) => void; onAllPhotos: () => void
 }) {
   const toast = useApp((s) => s.toast)
   const [faces, setFaces] = useState<PersonFace[] | null>(null)
@@ -516,6 +527,7 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
     <Modal open onClose={onClose} width={760} title={person.label ? `${person.label[0].toUpperCase()}${person.label.slice(1)}` : 'Who is this?'}>
       <div className="flex items-center gap-3 text-[12px] mb-2">
         <span>Seen in {formatCount(person.photoCount)} photo{person.photoCount === 1 ? '' : 's'}{person.labelSource === 'reference' ? ' · matched to your reference photos' : ''}</span>
+        <Button size="sm" variant="secondary" icon={<ImageIcon className="size-4" />} onClick={onAllPhotos}>Show all their photos</Button>
         <label className="ml-auto flex items-center gap-1.5">Label
           <select aria-label="Label for this person" className="h-7 px-2 rounded border border-line bg-card text-fg" value={person.label ?? ''} disabled={locked}
             onChange={(e) => onLabel((e.target.value || null) as PersonLabel | null)}>
@@ -550,7 +562,7 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
 /** A person's picture: their largest face, cropped from the original (the quick thumbnail crop shows first). */
 function PersonAvatar({ projectId, p, size }: { projectId: number; p: PersonCluster; size: number }) {
   if (!p.coverImageId || !p.coverFaceId) return <div className="rounded-full bg-bg" style={{ width: size, height: size }} />
-  const thumb = <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} size={size === 40 ? 'size-10' : 'size-9'} />
+  const thumb = <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} size={size >= 40 ? 'size-10' : size <= 24 ? 'size-6' : 'size-9'} />
   return <FaceAvatar projectId={projectId} shot={{ imageId: p.coverImageId, filename: p.coverFileName ?? '' }} face={{ id: p.coverFaceId, x: p.x, y: p.y, w: p.w, h: p.h }} size={size} placeholder={thumb} />
 }
 

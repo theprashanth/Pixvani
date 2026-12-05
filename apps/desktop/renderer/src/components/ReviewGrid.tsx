@@ -1,6 +1,6 @@
-import { Check, Columns2, Heart, Redo2, TriangleAlert, Undo2, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { PhotoMark, ReviewPhoto } from '@shared/types'
+import { Check, ChevronDown, Columns2, Heart, Redo2, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { PersonCluster, PhotoMark, ReviewPhoto } from '@shared/types'
 import { ColorDot, markForKey, Stars } from './Marks'
 import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
@@ -26,7 +26,13 @@ const FILTERS: { key: Filter; label: string }[] = [
 ]
 const userChoice = (p: ReviewPhoto): Decision => (p.selection.auto ? null : (p.selection.decision as Decision))
 
-export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number; locked: boolean; onChanged?: () => void }) {
+const personName = (p: PersonCluster) => (p.label ? p.label[0].toUpperCase() + p.label.slice(1) : `Person ${p.id}`)
+
+export function ReviewGrid({ projectId, locked, onChanged, people = [], person = null, onPerson, renderAvatar }: {
+  projectId: number; locked: boolean; onChanged?: () => void
+  /** "Who's in it": the people to pick from, the one picked (cluster id) and how to draw a person's picture. */
+  people?: PersonCluster[]; person?: number | null; onPerson?: (id: number | null) => void; renderAvatar?: (p: PersonCluster, size: number) => ReactNode
+}) {
   const toast = useApp((s) => s.toast)
   const [photos, setPhotos] = useState<ReviewPhoto[] | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
@@ -43,13 +49,18 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
   const reload = useCallback(async () => { setPhotos(await call(api().selection.photos(projectId))) }, [projectId])
   useEffect(() => { void reload().catch((e) => toast('error', e.message)) }, [reload, toast])
 
-  const list = useMemo(() => (photos ?? []).filter((p) =>
-    filter === 'all' ? true : filter === 'favourite' ? p.favourite : filter === 'rated' ? p.rating > 0 || !!p.color : filter === 'review' ? p.selection.review : p.selection.decision === filter), [photos, filter])
+  // A picked person narrows every filter (and its count) to the photos they are in.
+  const ofPerson = useMemo(() => (person == null ? photos ?? [] : (photos ?? []).filter((p) => p.people.includes(person))), [photos, person])
+  const list = useMemo(() => ofPerson.filter((p) =>
+    filter === 'all' ? true : filter === 'favourite' ? p.favourite : filter === 'rated' ? p.rating > 0 || !!p.color : filter === 'review' ? p.selection.review : p.selection.decision === filter), [ofPerson, filter])
+  useEffect(() => { setCursor(0); scroller.current?.scrollTo({ top: 0 }) }, [person])
+  const [picking, setPicking] = useState(false)
+  const picked = person == null ? null : people.find((p) => p.id === person) ?? null
   const cur = list[Math.min(cursor, list.length - 1)]
   const counts = useMemo(() => {
-    const ps = photos ?? []
+    const ps = ofPerson
     return { all: ps.length, keep: ps.filter((p) => p.selection.decision === 'keep').length, reject: ps.filter((p) => p.selection.decision === 'reject').length, review: ps.filter((p) => p.selection.review).length, favourite: ps.filter((p) => p.favourite).length, rated: ps.filter((p) => p.rating > 0 || !!p.color).length }
-  }, [photos])
+  }, [ofPerson])
 
   // Layout for virtualisation.
   useEffect(() => {
@@ -154,6 +165,40 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
           </button>
         ))}
         <span className="flex-1" />
+        {onPerson && (people.length > 0 || person != null) && (
+          <div className="relative">
+            {person != null ? (
+              <span className="h-8 pl-1 pr-1 rounded-full border border-primary bg-primary/10 text-[12px] flex items-center gap-1.5" data-testid="person-filter">
+                <button onClick={() => setPicking((v) => !v)} className="flex items-center gap-1.5" aria-label="Pick another person">
+                  {picked && renderAvatar?.(picked, 24)}<span className="font-medium">{picked ? personName(picked) : 'One person'}</span>
+                  <span className="opacity-70">{formatCount(ofPerson.length)}</span>
+                </button>
+                <button aria-label="Show everyone" title="Show everyone" onClick={() => { onPerson(null); setPicking(false) }} className="size-6 rounded-full hover:bg-bg flex items-center justify-center"><X className="size-3.5" /></button>
+              </span>
+            ) : (
+              <button onClick={() => setPicking((v) => !v)} className="h-8 px-3 rounded-full border border-line hover:bg-bg text-[12px] flex items-center gap-1.5" data-testid="person-filter">
+                <Users className="size-3.5" />Person<ChevronDown className="size-3.5" />
+              </button>
+            )}
+            {picking && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setPicking(false)} />
+                <div className="absolute right-0 top-9 z-30 w-[340px] max-h-[360px] overflow-y-auto rounded-xl border border-line bg-card shadow-lg p-2" data-testid="person-picker">
+                  <p className="text-[11px] text-muted px-1 pb-1.5">Show every photo of one person</p>
+                  <div className="grid grid-cols-[repeat(5,minmax(0,1fr))] gap-1">
+                    {people.map((p) => (
+                      <button key={p.id} aria-label={`Photos of ${personName(p)}`} onClick={() => { onPerson(p.id); setPicking(false) }} title={`${personName(p)} · ${p.photoCount} photos`}
+                        className={cx('flex flex-col items-center gap-0.5 p-1 rounded-lg hover:bg-bg', p.id === person && 'bg-primary/10')}>
+                        {renderAvatar?.(p, 40)}
+                        <span className="text-[10px] text-fg-2 truncate max-w-full">{p.label ? personName(p) : formatCount(p.photoCount)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <button aria-label="Undo" title="Undo (⌘Z)" disabled={!undo.length || locked} onClick={doUndo} className="size-8 rounded-full border border-line flex items-center justify-center disabled:opacity-40"><Undo2 className="size-4" /></button>
         <button aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!redo.length || locked} onClick={doRedo} className="size-8 rounded-full border border-line flex items-center justify-center disabled:opacity-40"><Redo2 className="size-4" /></button>
       </div>

@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { SUPPORTED_EXTENSIONS } from '../../shared/constants'
 import type { ImageSummary, ProjectScanSummary } from '../../shared/types'
+import { applyClocks, hasClocks } from './cameras'
 import { transaction, type Db } from '../connection'
 
 const RAW = new Set<string>(SUPPORTED_EXTENSIONS.raw)
@@ -59,19 +60,22 @@ export function pendingMetadata(db: Db, projectId: number, limit: number, afterI
 export interface MetadataResult {
   id: number; ok: boolean; error?: string; unsupported?: boolean; missing?: boolean
   size_bytes?: number; mtime_ms?: number; width?: number; height?: number; orientation?: number | null
-  capture_time?: string | null; camera_make?: string | null; camera_model?: string | null; thumb_w?: number; thumb_h?: number
+  capture_time?: string | null; camera_make?: string | null; camera_model?: string | null; body_serial?: string | null; thumb_w?: number; thumb_h?: number
 }
 
 export function applyMetadata(db: Db, results: MetadataResult[], thumbPathFor: (id: number) => string): void {
-  const ok = db.prepare(`UPDATE images SET meta_status = 'done', meta_error = NULL, width = ?, height = ?, orientation = ?, capture_time = ?,
-    camera_make = ?, camera_model = ?, thumb_path = ?, thumb_w = ?, thumb_h = ? WHERE id = ?`)
+  // capture_time starts as the camera's own time; cameras with a clock offset are corrected below (applyClocks).
+  const ok = db.prepare(`UPDATE images SET meta_status = 'done', meta_error = NULL, width = ?, height = ?, orientation = ?, capture_time = ?, camera_time = ?,
+    camera_make = ?, camera_model = ?, body_serial = ?, thumb_path = ?, thumb_w = ?, thumb_h = ? WHERE id = ?`)
   const bad = db.prepare('UPDATE images SET meta_status = ?, meta_error = ? WHERE id = ?')
   transaction(db, () => {
     for (const r of results) {
-      if (r.ok) ok.run(r.width ?? null, r.height ?? null, r.orientation ?? null, r.capture_time ?? null, r.camera_make ?? null, r.camera_model ?? null,
-        thumbPathFor(r.id), r.thumb_w ?? null, r.thumb_h ?? null, r.id)
+      if (r.ok) ok.run(r.width ?? null, r.height ?? null, r.orientation ?? null, r.capture_time ?? null, r.capture_time ?? null, r.camera_make ?? null, r.camera_model ?? null,
+        r.body_serial ?? null, thumbPathFor(r.id), r.thumb_w ?? null, r.thumb_h ?? null, r.id)
       else bad.run(r.missing ? 'missing' : r.unsupported ? 'unsupported' : 'failed', r.error ?? 'Unknown error', r.id)
     }
+    const projects = new Set(results.filter((r) => r.ok).map((r) => (db.prepare('SELECT project_id p FROM images WHERE id = ?').get(r.id) as { p: number } | undefined)?.p))
+    for (const p of projects) if (p != null && hasClocks(db, p)) applyClocks(db, p)
   })
 }
 

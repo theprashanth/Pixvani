@@ -111,6 +111,15 @@ export function listReviewPhotos(db: Db, projectId: number): ReviewPhoto[] {
     followCompanions(db, projectId, all, ov)
     const fav = new Set((db.prepare('SELECT image_id id FROM favourites WHERE project_id = ?').all(projectId) as { id: number }[]).map((r) => r.id))
     const marks = new Map((db.prepare('SELECT image_id id, rating, color FROM photo_marks WHERE project_id = ?').all(projectId) as { id: number; rating: number; color: ColorLabel | null }[]).map((r) => [r.id, r]))
+    // Who is in each photo (person clusters); a RAW twin shows the people of its JPEG too.
+    const people = new Map<number, Set<number>>()
+    for (const f of db.prepare('SELECT DISTINCT image_id id, cluster_id c FROM faces WHERE project_id = ? AND cluster_id IS NOT NULL').all(projectId) as { id: number; c: number }[]) {
+      const set = people.get(f.id) ?? new Set<number>(); set.add(f.c); people.set(f.id, set)
+    }
+    for (const [raw, jpg] of companions(db, projectId)) {
+      const j = people.get(jpg.id)
+      if (j) people.set(raw, new Set([...(people.get(raw) ?? []), ...j]))
+    }
     const rows = db.prepare(`SELECT id, filename, capture_time captureTime, width, height, thumb_path IS NOT NULL hasThumb FROM images
       WHERE project_id = ? ORDER BY capture_time IS NULL, capture_time, rel_path`).all(projectId) as { id: number; filename: string; captureTime: string | null; width: number | null; height: number | null; hasThumb: number }[]
     return rows.map((r) => {
@@ -118,7 +127,8 @@ export function listReviewPhotos(db: Db, projectId: number): ReviewPhoto[] {
       return {
         imageId: r.id, filename: r.filename, captureTime: r.captureTime, width: r.width, height: r.height, hasThumb: !!r.hasThumb, previewable: PREVIEWABLE.test(r.filename),
         groupId: i?.kind ? i.groupId : null, groupKind: i?.kind ?? null, groupSize: i?.size ?? 1, score: i?.score ?? null,
-        selection: all.get(r.id)!, favourite: fav.has(r.id), rating: marks.get(r.id)?.rating ?? 0, color: marks.get(r.id)?.color ?? null
+        selection: all.get(r.id)!, favourite: fav.has(r.id), rating: marks.get(r.id)?.rating ?? 0, color: marks.get(r.id)?.color ?? null,
+        people: [...(people.get(r.id) ?? [])]
       }
     })
   })

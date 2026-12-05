@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
+  CameraClock, FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -89,6 +89,11 @@ export interface PixvaniApi {
   }
   moments: {
     list(projectId: number, opts: { offset: number; limit: number }): Promise<Result<Moment[]>>
+  }
+  cameras: {
+    list(projectId: number): Promise<Result<CameraClock[]>>
+    /** Sets a camera's clock offset (seconds) and regroups the project with the corrected times. */
+    setOffset(projectId: number, key: string, offsetS: number): Promise<Result<CameraClock[]>>
   }
   faces: {
     summary(projectId: number): Promise<Result<FaceSummary>>
@@ -194,6 +199,8 @@ export const IPC = {
   facesSummary: 'faces:summary',
   facesForImages: 'faces:forImages',
   facesPeople: 'faces:people',
+  camerasList: 'cameras:list',
+  camerasSetOffset: 'cameras:setOffset',
   facesOfPerson: 'faces:ofPerson',
   facesSetLabel: 'faces:setLabel',
   facesClear: 'faces:clear',

@@ -23,6 +23,7 @@ import { getExport, listExports } from '../../../../database/repositories/export
 import { clearThumbnails, listImages, scanSummary } from '../../../../database/repositories/images'
 import { listJobEvents } from '../../../../database/repositories/jobs'
 import { confirmGroup, dismissGroup, getGroup, groupCounts, listGroups, mergeGroups, removeFromGroup, resetGroup, setRepresentative, splitGroup, uniqueCount } from '../../../../database/repositories/groups'
+import { listCameras, setCameraOffset } from '../../../../database/repositories/cameras'
 import { clearFacialData, faceStats, facesForImages, facesOfPerson, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
 import { listMoments, momentCount } from '../../../../database/repositories/moments'
@@ -271,6 +272,21 @@ export function registerHandlers(ctx: HandlerContext) {
     regrouping = true
     try { await proc.group(pid) } finally { regrouping = false }
     return dupSummary(pid)
+  })
+
+  handle(IPC.camerasList, (id: unknown) => listCameras(db, v.id.parse(id)))
+  handle(IPC.camerasSetOffset, async (id: unknown, key: unknown, s: unknown) => {
+    const pid = v.id.parse(id)
+    const k = z.string().min(1).max(300).parse(key)
+    const offset = z.number().int().min(-7 * 86400).max(7 * 86400).parse(s)
+    if (proc.active()) throw new Error('Wait for processing to finish first.')
+    if (regrouping) throw new Error('Grouping is already running.')
+    if (!listCameras(db, pid).some((c) => c.key === k)) throw new Error('Camera not found in this project.')
+    setCameraOffset(db, pid, k, offset)
+    // Moments and similar shots go by time: group again with the corrected times.
+    regrouping = true
+    try { await proc.group(pid) } finally { regrouping = false }
+    return listCameras(db, pid)
   })
 
   handle(IPC.groupsMerge, (ids: unknown) => {

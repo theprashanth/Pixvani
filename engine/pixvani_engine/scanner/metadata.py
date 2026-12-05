@@ -30,10 +30,11 @@ Image.MAX_IMAGE_PIXELS = 400_000_000  # allow very large panoramas, still guard 
 
 EXIF_DATETIME_ORIGINAL = 36867
 EXIF_IFD = 0x8769
+EXIF_BODY_SERIAL = 0xA431  # tells two bodies of the same model apart (clock sync per camera)
 
 
 def _exif_fields(img: Image.Image) -> dict[str, Any]:
-    out: dict[str, Any] = {"capture_time": None, "camera_make": None, "camera_model": None, "orientation": None}
+    out: dict[str, Any] = {"capture_time": None, "camera_make": None, "camera_model": None, "orientation": None, "body_serial": None}
     try:
         exif = img.getexif()
     except Exception:  # noqa: BLE001
@@ -46,7 +47,9 @@ def _exif_fields(img: Image.Image) -> dict[str, Any]:
     out["orientation"] = int(o) if isinstance(o, int) else None
     dt = None
     try:
-        dt = exif.get_ifd(EXIF_IFD).get(EXIF_DATETIME_ORIGINAL)
+        ifd = exif.get_ifd(EXIF_IFD)
+        dt = ifd.get(EXIF_DATETIME_ORIGINAL)
+        out["body_serial"] = _clean(ifd.get(EXIF_BODY_SERIAL))
     except Exception:  # noqa: BLE001
         pass
     dt = dt or exif.get(306)

@@ -66,6 +66,12 @@ export interface DashboardStats {
   incompleteProjects: number
 }
 
+/** One camera of a project (make, model and body) and its clock offset in seconds; first/last are corrected times. */
+export interface CameraClock {
+  key: string; make: string | null; model: string | null; serial: string | null; prefix: string | null
+  photos: number; first: string | null; last: string | null; offsetS: number
+}
+
 export interface StorageVolume {
   name: string
   mountPath: string
@@ -262,6 +268,8 @@ export interface ReviewPhoto {
   groupId: number | null; groupKind: GroupKind | null; groupSize: number; score: number | null
   selection: SelectionDecision; favourite: boolean
   rating: number; color: ColorLabel | null
+  /** Person clusters seen in the photo (a RAW twin: also those of its JPEG). */
+  people: number[]
 }
 
 export interface DuplicateSummary {
