@@ -29,6 +29,8 @@ export const CLOSE_GAP = 1
 
 export type Override = 'keep' | 'reject'
 export type SelGroup = Pick<DuplicateGroup, 'id' | 'kind' | 'representativeId' | 'confidenceLabel' | 'needsReview' | 'dismissed'> & {
+  /** Confirmed or edited by the user ("Looks right", split, merge…). */
+  manual?: boolean
   members: (Pick<DuplicateGroup['members'][number], 'imageId' | 'filename' | 'quality'> & { phash?: string | null })[]
 }
 
@@ -53,6 +55,17 @@ export function applyOverride(d: SelectionDecision, o: Override | undefined): Se
 
 /** Decisions for every member of one group. */
 export function selectGroup(g: SelGroup, mode: SelectionMode, overrides: Map<number, Override> = new Map()): Map<number, SelectionDecision> {
+  const out = decide(g, mode, overrides)
+  // A group the user has looked at is checked: once they chose for any shot (or confirmed the group), the shots they left
+  // as they were keep the automatic decision without the "worth a check" flag. Flagged shots are always kept, so nothing
+  // is lost; undecided shots (Manual mode) still wait for a choice.
+  if (g.manual || g.members.some((m) => overrides.has(m.imageId))) {
+    for (const [id, d] of out) if (d.auto && d.review && d.decision !== 'undecided') out.set(id, { ...d, review: false })
+  }
+  return out
+}
+
+function decide(g: SelGroup, mode: SelectionMode, overrides: Map<number, Override>): Map<number, SelectionDecision> {
   const out = new Map<number, SelectionDecision>()
   const put = (id: number, d: Omit<SelectionDecision, 'groupId' | 'auto'>) => out.set(id, applyOverride({ ...d, groupId: g.id, auto: true }, overrides.get(id)))
   const n = g.members.length

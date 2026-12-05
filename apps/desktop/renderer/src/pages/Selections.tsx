@@ -313,6 +313,7 @@ export function Selections() {
         {/* Centre */}
         <div className="flex flex-col gap-4 min-w-0">
           {locked && <Card className="p-3 text-[13px] text-warning flex gap-2"><TriangleAlert className="size-4" />This project is processing. Editing is available when it finishes.</Card>}
+          {sel && !locked && <NextStep sel={sel} onCheck={() => setFilter('review')} onExport={() => navigate('reports', { projectId })} />}
           {lastAction && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
               <Check className="size-4 text-success" /><span className="flex-1">{lastAction.label}</span>
@@ -320,7 +321,7 @@ export function Selections() {
             </Card>
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
-          {filter === 'review' && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain (every shot is kept until you choose), or the eyes in the pick could not be read. Close calls are not listed: shots within a point of each other are equally good. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens.</p>}
+          {filter === 'review' && sel?.groupsToCheck !== 0 && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain (every shot is kept until you choose), or the eyes in the pick could not be read. Close calls are not listed: shots within a point of each other are equally good. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens.</p>}
           {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
@@ -335,8 +336,7 @@ export function Selections() {
           : filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
             : moments.map((m) => <MomentCard key={m.id} m={m} projectId={projectId} />))
           : groups.length === 0 ? (
-            <Card className="p-6"><EmptyState icon={<Check />} title={filter === 'review' ? 'Nothing left to check' : 'No groups here'}
-              body={filter === 'review' ? 'Every group is either clear-cut or checked by you.' : 'Pixvani did not find any groups of this kind.'} /></Card>
+            filter === 'review' ? null : <Card className="p-6"><EmptyState icon={<Check />} title="No groups here" body="Pixvani did not find any groups of this kind." /></Card>
           ) : groups.map((g) => (
             <GroupCard key={g.id} g={g} projectId={projectId} disabled={locked || busy} focusId={focus?.group.id === g.id ? focus.imageId : null}
               faces={showFaces ? faces : {}} selected={mergeSel.includes(g.id)} onSelect={(on) => setMergeSel((s) => (on ? [...s, g.id] : s.filter((x) => x !== g.id)))}
@@ -512,6 +512,38 @@ function FaceFrame({ projectId, m, faces, className }: { projectId: number; m: D
         </span>
       ))}
     </div>
+  )
+}
+
+/**
+ * What to do now: check the groups Pixvani is unsure about, then copy the kept photos (Exports). Always on top of
+ * Selections, so the way forward is never a guess.
+ */
+function NextStep({ sel, onCheck, onExport }: { sel: SelectionSummary; onCheck: () => void; onExport: () => void }) {
+  const left = sel.groupsToCheck
+  return (
+    <Card className={cx('px-4 py-3 flex items-center gap-3 text-[13px]', !left && 'border-primary/40 bg-primary/5')} data-testid="next-step">
+      {left ? <TriangleAlert className="size-5 text-warning shrink-0" /> : <Check className="size-5 text-primary shrink-0" />}
+      <div className="flex-1 min-w-0">
+        {left ? (
+          <>
+            <div className="font-semibold">Step 1 of 2 · {formatCount(left)} group{left === 1 ? '' : 's'} left to check</div>
+            <div className="text-[12px] text-fg-2">In each group keep the shots you want (open a shot: P keep, X leave out, Enter keeps it and leaves out the rest), or press Looks right or Keep all. A group is done once you choose in it.</div>
+          </>
+        ) : (
+          <>
+            <div className="font-semibold">All groups checked · {formatCount(sel.keep)} photos kept, {formatCount(sel.reject)} left out</div>
+            <div className="text-[12px] text-fg-2">Step 2 of 2: copy the kept photos to your destination folder. Originals stay where they are; nothing is deleted. You can still change any choice in All photos first.</div>
+          </>
+        )}
+      </div>
+      {left ? (
+        <>
+          <Button size="sm" onClick={onCheck}>Check them</Button>
+          <Button size="sm" variant="ghost" onClick={onExport}>Skip to export</Button>
+        </>
+      ) : <Button size="sm" icon={<ChevronRight className="size-4" />} onClick={onExport}>Export {formatCount(sel.keep)} photos</Button>}
+    </Card>
   )
 }
 

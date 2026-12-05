@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Columns2, Heart, Redo2, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Heart, Maximize2, Redo2, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PersonCluster, PhotoMark, ReviewPhoto } from '@shared/types'
 import { ColorDot, markForKey, Stars } from './Marks'
@@ -211,7 +211,7 @@ export function ReviewGrid({ projectId, locked, onChanged, people = [], person =
             return (
               <Tile key={p.imageId} p={p} projectId={projectId} active={cur?.imageId === p.imageId}
                 style={{ position: 'absolute', left: GAP + (i % cols) * (TILE_W + GAP), top: GAP + Math.floor(i / cols) * (TILE_H + GAP), width: TILE_W, height: TILE_H }}
-                onClick={() => setCursor(i)} onDoubleClick={() => { setCursor(i); setView('preview') }} />
+                onClick={() => { if (cur?.imageId === p.imageId) setView('preview'); else setCursor(i) }} onOpen={() => { setCursor(i); setView('preview') }} />
             )
           })}
         </div>
@@ -224,6 +224,21 @@ export function ReviewGrid({ projectId, locked, onChanged, people = [], person =
 
       {view !== 'grid' && cur && (
         <div className="fixed inset-0 z-50 bg-black flex flex-col" role="dialog" aria-label={view === 'compare' ? 'Compare photos' : 'Photo preview'} onClick={() => setView('grid')}>
+          <div className="flex items-center gap-2 px-4 pt-3 text-white text-[13px]" onClick={(e) => e.stopPropagation()} data-testid="preview-bar">
+            <button aria-label="Previous photo" title="Previous (←)" disabled={cursor <= 0} onClick={() => setCursor((c) => Math.max(0, c - 1))} className="size-9 rounded-full hover:bg-white/15 flex items-center justify-center disabled:opacity-30"><ChevronLeft className="size-5" /></button>
+            <span className="tabular-nums text-white/70 min-w-[90px] text-center">{formatCount(Math.min(cursor, list.length - 1) + 1)} of {formatCount(list.length)}</span>
+            <button aria-label="Next photo" title="Next (→)" disabled={cursor >= list.length - 1} onClick={() => setCursor((c) => Math.min(list.length - 1, c + 1))} className="size-9 rounded-full hover:bg-white/15 flex items-center justify-center disabled:opacity-30"><ChevronRight className="size-5" /></button>
+            <span className="flex-1" />
+            {view === 'preview' && (
+              <>
+                <button disabled={locked} onClick={() => decide([cur], ['keep'])} className={cx('h-8 px-3 rounded-full flex items-center gap-1.5 border', cur.selection.decision === 'keep' ? 'bg-success border-success' : 'border-white/30 hover:bg-white/15')}><Check className="size-4" />Keep <kbd className="opacity-60">P</kbd></button>
+                <button disabled={locked} onClick={() => decide([cur], ['reject'])} className={cx('h-8 px-3 rounded-full flex items-center gap-1.5 border', cur.selection.decision === 'reject' ? 'bg-white/25 border-white/40' : 'border-white/30 hover:bg-white/15')}><X className="size-4" />Leave out <kbd className="opacity-60">X</kbd></button>
+                <button onClick={() => act({ kind: 'fav', id: cur.imageId, before: cur.favourite, after: !cur.favourite })} aria-label="Favourite" title="Favourite (F)" className="size-8 rounded-full border border-white/30 hover:bg-white/15 flex items-center justify-center"><Heart className={cx('size-4', cur.favourite && 'fill-current text-[#e5484d]')} /></button>
+                {pair && <button onClick={() => setView('compare')} title="Compare side by side (C)" className="h-8 px-3 rounded-full border border-white/30 hover:bg-white/15 flex items-center gap-1.5"><Columns2 className="size-4" />Compare</button>}
+              </>
+            )}
+            <button aria-label="Close" title="Close (Esc)" onClick={() => setView('grid')} className="size-9 rounded-full hover:bg-white/15 flex items-center justify-center"><X className="size-5" /></button>
+          </div>
           <div className="flex-1 flex gap-2 p-4 min-h-0" onClick={(e) => e.stopPropagation()}>
             {(view === 'compare' && pair ? [cur, pair] : [cur]).map((p, side) => <Big key={p.imageId} p={p} projectId={projectId} label={view === 'compare' ? String(side + 1) : null} zoom={zoom} onZoom={setZoom} keys={side === 0} />)}
           </div>
@@ -247,15 +262,22 @@ function Mark({ p, inline }: { p: ReviewPhoto; inline?: boolean }) {
   )
 }
 
-function Tile({ p, projectId, active, style, onClick, onDoubleClick }: { p: ReviewPhoto; projectId: number; active: boolean; style: React.CSSProperties; onClick: () => void; onDoubleClick: () => void }) {
+/** A photo in the grid: click selects it, a second click (or double-click, Space, or the open button) shows it large. */
+function Tile({ p, projectId, active, style, onClick, onOpen }: { p: ReviewPhoto; projectId: number; active: boolean; style: React.CSSProperties; onClick: () => void; onOpen: () => void }) {
   return (
-    <button style={style} onClick={onClick} onDoubleClick={onDoubleClick} title={`${p.filename}\n${p.selection.reason}`}
-      className={cx('rounded-thumb overflow-hidden bg-bg border-2', active ? 'border-primary ring-2 ring-primary/30' : 'border-transparent')}>
+    <div style={style} className="group">
+    <button onClick={onClick} onDoubleClick={onOpen} title={`${p.filename}\n${p.selection.reason}\nClick again to open`}
+      className={cx('relative size-full rounded-thumb overflow-hidden bg-bg border-2', active ? 'border-primary ring-2 ring-primary/30' : 'border-transparent')}>
       {p.hasThumb ? <img loading="lazy" src={thumbUrl(projectId, p.imageId)} alt={p.filename} className={cx('size-full object-cover', p.selection.decision === 'reject' && 'opacity-40')} /> : <span className="text-[11px] text-muted">{p.filename}</span>}
       <Mark p={p} />
       {(p.rating > 0 || p.color) && <span className="absolute bottom-1 right-1 flex items-center gap-1 px-1 rounded bg-black/60 text-[#f5c518]"><Stars rating={p.rating} /><ColorDot color={p.color} /></span>}
       {p.groupSize > 1 && <span className="absolute bottom-1 left-1 text-[9px] px-1.5 rounded bg-black/60 text-white flex items-center gap-1" title={`One of ${p.groupSize} grouped shots`}><Columns2 className="size-2.5" />{p.groupSize}{p.score != null && ` · ${p.score}`}</span>}
     </button>
+    <button aria-label={`Open ${p.filename}`} title="Open large, with zoom (Space)" onClick={onOpen}
+      className={cx('absolute top-1.5 left-1.5 size-7 rounded-full bg-black/60 text-white items-center justify-center hover:bg-primary', active ? 'flex' : 'hidden group-hover:flex')}>
+      <Maximize2 className="size-3.5" />
+    </button>
+    </div>
   )
 }
 

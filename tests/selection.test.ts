@@ -126,6 +126,24 @@ describe('selection repository (migration 009)', () => {
     expect(getGroup(db, gid)!.members.every((m) => !m.selection!.auto)).toBe(true)
   })
 
+  it('a group leaves "To check" once the user chose for any of its shots; the rest keep the automatic choice', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    upsertDiscovered(db, p.id, 1, [1, 2, 3].map((i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/IMG_${i}.JPG`, relPath: `IMG_${i}.JPG`, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const ids = (db.prepare('SELECT id FROM images ORDER BY id').all() as { id: number }[]).map((r) => r.id)
+    replaceAutoGroups(db, p.id, [{ kind: 'similar', representativeId: ids[0], members: ids.map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.5, label: 'medium', needsReview: true, metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: 3 } }])
+    expect(selectionSummary(db, p.id).groupsToCheck).toBe(1)
+    expect(listGroupsToCheck(db, p.id, 0, 10)).toHaveLength(1)
+    setOverride(db, ids[2], 'reject')
+    expect(selectionSummary(db, p.id)).toMatchObject({ groupsToCheck: 0, review: 0 })
+    expect(listGroupsToCheck(db, p.id, 0, 10)).toHaveLength(0)
+    const sel = computeSelection(db, p.id)
+    expect(ids.map((id) => sel.get(id)!.decision)).toEqual(['keep', 'keep', 'reject'])
+    // Manual mode: shots still undecided keep the group in the queue.
+    setProjectMode(db, p.id, 'manual')
+    expect(selectionSummary(db, p.id).groupsToCheck).toBe(1)
+  })
+
   it('a RAW file follows its JPEG twin, unless the user chose for the RAW', () => {
     const db = openDatabase(':memory:')
     const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
