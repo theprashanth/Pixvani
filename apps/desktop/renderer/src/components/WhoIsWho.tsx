@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { PersonCluster, PersonLabel, ReferenceFace } from '@shared/types'
 import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
-import { cx } from '../lib/format'
+import { cx, formatCount } from '../lib/format'
 
 /** The roles a reference photo can name. Each slot may hold several photos (e.g. several family members). */
 export const REF_SLOTS: { label: PersonLabel; title: string; hint: string }[] = [
@@ -17,8 +17,8 @@ export const refUrl = (projectId: number, crop: string) => `pixvani-media://ref/
 export type PendingRefs = Partial<Record<PersonLabel, string[]>>
 
 const base = (p: string) => p.split(/[\\/]/).pop() ?? p
-/** Faces shown per role before "+N": a long family list would otherwise push the page down. */
-const SHOWN = 7
+/** Faces shown before "+N": a long family list would otherwise push the page down. */
+const SHOWN = 8
 
 /**
  * "Who's who": optional reference photos of the bride, groom and family. People found in the project whose faces
@@ -58,50 +58,63 @@ export function WhoIsWho({ projectId, pending, onPending, onChanged, disabled, p
     try { await call(api().references.remove(r.id)); await reload(); onChanged?.() } catch (e) { toast('error', (e as Error).message) }
   }
 
+  // One grid like People: an add button per role, then every reference photo and hand-labelled person with their role.
+  const tiles: { key: string; label: PersonLabel; node: ReactNode; remove?: () => void; title?: string }[] = []
+  for (const sl of REF_SLOTS) {
+    if (projectId) for (const r of refs.filter((x) => x.label === sl.label)) tiles.push({
+      key: `r${r.id}`, label: sl.label, title: `Reference photo${r.sourceName ? `: ${r.sourceName}` : ''}`, remove: disabled ? undefined : () => void remove(r),
+      node: r.cropPath ? <img src={refUrl(projectId, r.cropPath)} alt="" className="size-10 rounded-full object-cover" /> : <div className="size-10 rounded-full bg-bg" />
+    })
+    if (renderPerson) for (const p of people?.filter((x) => x.label === sl.label && x.labelSource === 'user') ?? []) tiles.push({ key: `p${p.id}`, label: sl.label, title: 'Marked by you in People', node: renderPerson(p) })
+  }
+  const all = open !== null, hidden = tiles.length - SHOWN
+  // The bride and groom are one person each, even when face grouping found them in several groups: count their photos.
+  const photos = (l: PersonLabel) => (people ?? []).filter((p) => p.label === l).reduce((n, p) => n + p.photoCount, 0)
+  const family = (people ?? []).filter((p) => p.label === 'family').length
+  const summary = people && projectId ? [
+    photos('bride') ? `Bride in ${formatCount(photos('bride'))} photos` : null,
+    photos('groom') ? `Groom in ${formatCount(photos('groom'))} photos` : null,
+    family ? `${family} family member${family === 1 ? '' : 's'}` : null
+  ].filter(Boolean).join(' · ') : ''
+  const queuedAll = REF_SLOTS.flatMap((sl) => (pending?.[sl.label] ?? []).map((p, i) => ({ sl, p, i })))
+
   return (
-    <div className="@container" data-testid="who-is-who"><div className="grid grid-cols-1 @md:grid-cols-3 gap-2">
-      {REF_SLOTS.map((s) => {
-        const mine = refs.filter((r) => r.label === s.label)
-        const queued = pending?.[s.label] ?? []
-        const byHand = people?.filter((p) => p.label === s.label && p.labelSource === 'user') ?? []
-        // Everyone with this label: matched to a reference or marked by hand in People.
-        const matched = people ? people.filter((p) => p.label === s.label).length : (mine[0]?.matchedPeople ?? 0)
-        return (
-          <div key={s.label} className="rounded-lg border border-line p-2 min-w-0">
-            <div className="text-[12px] font-semibold">{s.title}</div>
-            <div className="text-[10px] text-muted">{projectId && (mine.length || matched) ? `${matched} ${matched === 1 ? 'person' : 'people'}` : s.hint}</div>
-            {(() => {
-              const items: { key: string; node: ReactNode }[] = [
-                ...(projectId ? mine.map((r) => ({ key: `r${r.id}`, node: (
-                  <div className="relative group" title={r.sourceName ?? ''}>
-                    {r.cropPath ? <img src={refUrl(projectId, r.cropPath)} alt="" className="size-7 rounded-full object-cover" /> : <div className="size-7 rounded-full bg-bg" />}
-                    {!disabled && <button aria-label="Remove reference photo" onClick={() => void remove(r)} className="absolute -top-1 -right-1 hidden group-hover:flex size-4 rounded-full bg-card border border-line items-center justify-center"><X className="size-3" /></button>}
-                  </div>) })) : []),
-                ...(renderPerson ? byHand.map((p) => ({ key: `p${p.id}`, node: <div title="Marked by you in People">{renderPerson(p)}</div> })) : []),
-                ...queued.map((p, i) => ({ key: `q${i}${p}`, node: (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg flex items-center gap-1 max-w-full" title={p}>
-                    <span className="truncate">{base(p)}</span>
-                    <button aria-label="Remove" onClick={() => onPending?.({ ...pending, [s.label]: queued.filter((_, j) => j !== i) })}><X className="size-3" /></button>
-                  </span>) }))
-              ]
-              const all = open === s.label, hidden = items.length - SHOWN
-              return (
-                <div className={cx('flex flex-wrap gap-1 mt-1.5', all && 'max-h-[128px] overflow-y-auto')} data-testid="who-slot">
-                  <button aria-label={`Add ${s.title} photo`} disabled={disabled || busy !== null} onClick={() => void add(s.label)}
-                    className="size-7 rounded-full border border-dashed border-line flex items-center justify-center text-muted hover:text-primary hover:border-primary disabled:opacity-50">
-                    {busy === s.label ? <span className="size-3 rounded-full border-2 border-primary border-t-transparent animate-spin" /> : <Plus className="size-4" />}
-                  </button>
-                  {(all ? items : items.slice(0, SHOWN)).map((it) => <div key={it.key} className="contents">{it.node}</div>)}
-                  {hidden > 0 && (
-                    <button onClick={() => setOpen(all ? null : s.label)} aria-label={all ? 'Show fewer' : `Show ${hidden} more`}
-                      className="h-7 min-w-7 px-1.5 rounded-full bg-bg text-[11px] font-medium text-fg-2 hover:text-primary">{all ? 'Less' : `+${hidden}`}</button>
-                  )}
-                </div>
-              )
-            })()}
+    <div data-testid="who-is-who">
+      {summary && <p className="text-[11px] text-fg-2 mb-1.5" data-testid="who-summary">{summary}</p>}
+      <div className={cx('grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5', all && 'max-h-[220px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]')}>
+        {REF_SLOTS.map((sl) => (
+          <div key={sl.label} className="min-w-0 flex flex-col items-center gap-0.5" title={sl.hint}>
+            <button aria-label={`Add ${sl.title} photo`} disabled={disabled || busy !== null} onClick={() => void add(sl.label)}
+              className="size-10 rounded-full border border-dashed border-line flex items-center justify-center text-muted hover:text-primary hover:border-primary disabled:opacity-50">
+              {busy === sl.label ? <span className="size-3 rounded-full border-2 border-primary border-t-transparent animate-spin" /> : <Plus className="size-4" />}
+            </button>
+            <span className="text-[9px] text-muted">{sl.title}</span>
           </div>
-        )
-      })}
-    </div></div>
+        ))}
+        {(all ? tiles : tiles.slice(0, SHOWN)).map((t) => (
+          <div key={t.key} className="min-w-0 flex flex-col items-center gap-0.5 relative group" title={t.title}>
+            {t.node}
+            {t.remove && <button aria-label="Remove reference photo" onClick={t.remove} className="absolute -top-1 right-1 hidden group-hover:flex size-4 rounded-full bg-card border border-line items-center justify-center"><X className="size-3" /></button>}
+            <span className="text-[9px] text-primary">{t.label}</span>
+          </div>
+        ))}
+        {hidden > 0 && (
+          <div className="min-w-0 flex flex-col items-center gap-0.5">
+            <button onClick={() => setOpen(all ? null : 'family')} aria-label={all ? 'Show fewer' : `Show ${hidden} more`}
+              className="size-10 rounded-full bg-bg text-[11px] font-medium text-fg-2 hover:text-primary">{all ? 'Less' : `+${hidden}`}</button>
+          </div>
+        )}
+      </div>
+      {queuedAll.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-2">
+          {queuedAll.map(({ sl, p, i }) => (
+            <span key={sl.label + i + p} className="text-[10px] px-1.5 py-0.5 rounded bg-bg flex items-center gap-1 max-w-full" title={p}>
+              <span className="text-muted">{sl.title}:</span><span className="truncate">{base(p)}</span>
+              <button aria-label="Remove" onClick={() => onPending?.({ ...pending, [sl.label]: (pending?.[sl.label] ?? []).filter((_, j) => j !== i) })}><X className="size-3" /></button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

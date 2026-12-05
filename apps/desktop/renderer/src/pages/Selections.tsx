@@ -293,7 +293,7 @@ export function Selections() {
             <div className="text-[12px] font-semibold mt-3 mb-1">Who's who</div>
             <p className="text-[11px] text-muted mb-1.5">Reference photos label matching people (blue). Your own labels always win.</p>
             <WhoIsWho projectId={projectId} people={people} disabled={locked}
-              renderPerson={(p) => <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full outline-none ring-2 ring-fg-2/30 hover:ring-primary"><PersonAvatar projectId={projectId} p={p} size={28} /></button>} onChanged={() => { void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined); void recheck() }} />
+              renderPerson={(p) => <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full outline-none hover:ring-2 hover:ring-primary"><PersonAvatar projectId={projectId} p={p} size={40} /></button>} onChanged={() => { void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined); void recheck() }} />
             <label className="flex items-center gap-2 text-[12px] mt-3"><input type="checkbox" checked={showFaces} onChange={(e) => setShowFaces(e.target.checked)} />Show face boxes</label>
             <button className="text-[11px] text-muted hover:text-error mt-2 underline" disabled={locked} onClick={() => setClearFaces(true)}>Clear facial data for this project</button>
           </Card>
