@@ -66,9 +66,13 @@ export function computeSelection(db: Db, projectId: number): Map<number, Selecti
 }
 
 export function selectionSummary(db: Db, projectId: number): SelectionSummary {
-  const all = [...computeSelection(db, projectId).values()]
+  const sel = computeSelection(db, projectId)
+  const all = [...sel.values()]
   const c = (k: SelectionDecision['decision']) => all.filter((d) => d.decision === k).length
-  return { total: all.length, keep: c('keep'), reject: c('reject'), undecided: c('undecided'), review: all.filter((d) => d.review).length, overrides: all.filter((d) => !d.auto).length, mode: projectMode(db, projectId) }
+  // A RAW twin is checked together with its JPEG (same flag, decided together), so a pair counts once as "worth a check".
+  const twins = companions(db, projectId)
+  const review = [...sel.entries()].filter(([id, d]) => d.review && !(twins.has(id) && sel.get(twins.get(id)!.id)?.review)).length
+  return { total: all.length, keep: c('keep'), reject: c('reject'), undecided: c('undecided'), review, overrides: all.filter((d) => !d.auto).length, mode: projectMode(db, projectId) }
 }
 
 const PREVIEWABLE = /\.(jpe?g|png|webp)$/i

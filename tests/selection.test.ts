@@ -125,4 +125,16 @@ describe('selection repository (migration 009)', () => {
     setOverride(db, id('IMG_2.ARW'), 'reject') // the user's choice for the RAW wins
     expect(listReviewPhotos(db, p.id).find((r) => r.filename === 'IMG_2.ARW')!.selection).toMatchObject({ decision: 'reject', auto: false })
   })
+
+  it('a RAW + JPEG pair counts once as worth a check', () => {
+    const db = openDatabase(':memory:')
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    const files = ['IMG_1.JPG', 'IMG_2.JPG', 'IMG_2.ARW']
+    upsertDiscovered(db, p.id, 1, files.map((f, i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/${f}`, relPath: f, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const id = (f: string) => (db.prepare('SELECT id FROM images WHERE filename = ?').get(f) as { id: number }).id
+    // Uncertain grouping: every shot is kept and flagged; the RAW twin carries the same flag.
+    replaceAutoGroups(db, p.id, [{ kind: 'similar', representativeId: id('IMG_1.JPG'), members: [id('IMG_1.JPG'), id('IMG_2.JPG')].map((i) => ({ id: i, phashDistance: 0, exactOf: null })), confidence: 0.55, label: 'medium', needsReview: true, metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: 2 } }])
+    expect(computeSelection(db, p.id).get(id('IMG_2.ARW'))!.review).toBe(true)
+    expect(selectionSummary(db, p.id).review).toBe(2)
+  })
 })
