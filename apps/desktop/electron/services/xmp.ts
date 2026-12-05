@@ -8,7 +8,7 @@
  *   An existing rating other than 0, a colour label or keywords are never overwritten: that photo is skipped.
  * - The originals are never touched; these functions only build bytes for the copies.
  */
-import type { PersonLabel } from '@shared/types'
+import type { ColorLabel, PersonLabel } from '@shared/types'
 
 export interface PhotoMeta {
   /** ★★★★★ in Lightroom. */
@@ -19,6 +19,18 @@ export interface PhotoMeta {
   people: PersonLabel[]
   /** Pixvani's shot group, so alternates can be found again. */
   groupId: number | null
+  /** The photographer's own stars (1–5; 0 none) and colour label: these win over favourite (5) and review (yellow). */
+  rating?: number
+  color?: ColorLabel | null
+}
+
+const COLOR_NAME: Record<ColorLabel, string> = { red: 'Red', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple' }
+/** Lightroom rating and label for a photo: the user's own marks first, then Pixvani's suggestions. */
+export function ratingAndLabel(m: PhotoMeta): { rating: number; label: string | null } {
+  return {
+    rating: m.rating && m.rating > 0 ? m.rating : m.favourite ? 5 : 0,
+    label: m.color ? COLOR_NAME[m.color] : m.review ? 'Yellow' : null
+  }
 }
 
 /** Extensions that get a sidecar. DNG, HEIC, TIFF and PNG keep metadata inside the file, so they get none. */
@@ -50,10 +62,11 @@ const bag = (tag: string, items: string[]) => `   <${tag}>\n    <rdf:Bag>\n${ite
 /** The rdf:Description with Pixvani's properties. */
 export function description(m: PhotoMeta): string {
   const k = keywords(m)
+  const rl = ratingAndLabel(m)
   return [
     ` <rdf:Description rdf:about=""\n   xmlns:xmp="http://ns.adobe.com/xap/1.0/"\n   xmlns:dc="http://purl.org/dc/elements/1.1/"\n   xmlns:lr="http://ns.adobe.com/lightroom/1.0/">`,
-    ...(m.favourite ? ['   <xmp:Rating>5</xmp:Rating>'] : []),
-    ...(m.review ? ['   <xmp:Label>Yellow</xmp:Label>'] : []),
+    ...(rl.rating ? [`   <xmp:Rating>${rl.rating}</xmp:Rating>`] : []),
+    ...(rl.label ? [`   <xmp:Label>${rl.label}</xmp:Label>`] : []),
     bag('dc:subject', k.flat),
     bag('lr:hierarchicalSubject', k.hierarchical),
     ' </rdf:Description>'

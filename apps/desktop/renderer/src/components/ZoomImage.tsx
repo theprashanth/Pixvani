@@ -17,7 +17,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * A photo that can be zoomed and moved, for checking eyes and focus.
  * - Click: zoom to 100% (actual pixels) at that point; click again: fit.
  * - Scroll or pinch: zoom around the pointer; scroll while zoomed (two fingers): move. Drag: move.
- * - Keys (with `keys`): Z 100% / fit · + and − zoom · 0 fit.
+ * - Keys (with `keys`): Z 100% / fit · + and − zoom. (0 is left for ratings: no stars.)
  * Shows the thumbnail at once and swaps to the full original (fullSrc) when it has loaded.
  */
 export function ZoomImage({ thumbSrc, fullSrc, zoomSrc, alt, naturalWidth, view, onView, keys, className, children }: {
@@ -107,7 +107,6 @@ export function ZoomImage({ thumbSrc, fullSrc, zoomSrc, alt, naturalWidth, view,
     if (k === 'z') onView(v.z > 1 ? FIT : limit({ ...v, z: actual }))
     else if (k === '+' || k === '=') zoomAt(v.z * 1.5)
     else if (k === '-' || k === '_') zoomAt(v.z / 1.5)
-    else if (k === '0') onView(FIT)
     else return
     e.preventDefault()
   }
@@ -165,7 +164,7 @@ export function ZoomImage({ thumbSrc, fullSrc, zoomSrc, alt, naturalWidth, view,
           {v.z <= 1 ? 'Fit' : pct != null ? `${pct}%` : `${v.z.toFixed(1)}×`}
         </button>
         <button aria-label="Zoom in (+)" title="Zoom in (+)" disabled={v.z >= MAX_Z} onClick={() => zoomAt(v.z * 1.5)} className="size-6 rounded-full hover:bg-white/15 flex items-center justify-center disabled:opacity-40"><Plus className="size-3.5" /></button>
-        {v.z > 1 && <button aria-label="Fit (0)" title="Fit (0)" onClick={() => onView(FIT)} className="size-6 rounded-full hover:bg-white/15 flex items-center justify-center"><Maximize className="size-3.5" /></button>}
+        {v.z > 1 && <button aria-label="Fit (Z)" title="Fit (Z)" onClick={() => onView(FIT)} className="size-6 rounded-full hover:bg-white/15 flex items-center justify-center"><Maximize className="size-3.5" /></button>}
       </div>
     </div>
   )

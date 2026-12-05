@@ -1,10 +1,11 @@
+/** Sizes in decimal units (1 GB = 1,000,000,000 bytes), as Finder shows them, so the numbers match the Mac's own. */
 export function formatBytes(bytes: number | null | undefined, digits = 1): string {
   if (bytes == null || !Number.isFinite(bytes)) return '—'
-  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1000) return `${bytes} B`
   const units = ['KB', 'MB', 'GB', 'TB', 'PB']
-  let v = bytes / 1024
+  let v = bytes / 1000
   let i = 0
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  while (v >= 999.95 && i < units.length - 1) { v /= 1000; i++ }
   return `${v.toFixed(v >= 100 ? 0 : digits)} ${units[i]}`
 }
 

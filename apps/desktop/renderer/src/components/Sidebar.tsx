@@ -1,4 +1,4 @@
-import { BarChart3, CircleHelp, FolderOpen, HardDrive, House, PanelLeftClose, PanelLeftOpen, PlusCircle, Settings, Sparkles, SquareCheckBig, Users } from 'lucide-react'
+import { BarChart3, CircleHelp, FolderOpen, HardDrive, House, PanelLeftClose, PanelLeftOpen, PlusCircle, Settings, Sparkles, SquareCheckBig, Usb, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { EngineState } from '@shared/types'
 import { useApp, type Page } from '../stores/app'
@@ -32,9 +32,9 @@ const ENGINE_LABEL: Record<EngineState, { text: string; dot: string }> = {
 export function Sidebar() {
   const { page, navigate, prefs, updatePrefs, volumes, engine } = useApp()
   const collapsed = prefs?.sidebarCollapsed ?? false
-  const external = volumes.filter((v) => !v.isInternal)
-  const vol = external[0] ?? volumes.find((v) => v.isInternal)
-  const used = vol ? ((vol.totalBytes - vol.freeBytes) / vol.totalBytes) * 100 : 0
+  // Every drive: this Mac's disk first, then connected drives (at most 3 shown; the rest are counted).
+  const drives = [...volumes].sort((a, b) => Number(b.isInternal) - Number(a.isInternal))
+  const shown = drives.slice(0, 3)
   const progress = useApp((s) => s.progress)
   const busy = isRunning(progress)
   const eng = ENGINE_LABEL[busy && engine?.state === 'ready' ? 'processing' : engine?.state ?? 'initializing']
@@ -72,19 +72,23 @@ export function Sidebar() {
       <div className="flex-1" />
 
       <div className={cx('pb-4', collapsed ? 'px-3' : 'px-4')}>
-        {vol && !collapsed && (
-          <div className="rounded-xl border border-sidebar-2 bg-sidebar-2/40 p-4 mb-3" title={vol.mountPath}>
-            <div className="flex items-center gap-3">
-              <HardDrive className="size-6 text-sidebar-text stroke-[1.5]" />
-              <div className="min-w-0">
-                <div className="text-white text-[14px] truncate">{vol.isInternal ? 'Local Storage' : vol.name}</div>
-                <div className="text-sidebar-muted text-[12px]">{formatBytes(vol.freeBytes)} free of {formatBytes(vol.totalBytes, 0)}</div>
+        {shown.length > 0 && !collapsed && (
+          <div className="rounded-xl border border-sidebar-2 bg-sidebar-2/40 p-3 mb-3 flex flex-col gap-3" data-testid="sidebar-storage">
+            {shown.map((v) => (
+              <div key={v.mountPath} title={v.mountPath}>
+                <div className="flex items-center gap-2.5">
+                  {v.isInternal ? <HardDrive className="size-5 text-sidebar-text stroke-[1.5] shrink-0" /> : <Usb className="size-5 text-sidebar-text stroke-[1.5] shrink-0" />}
+                  <div className="min-w-0">
+                    <div className="text-white text-[13px] truncate">{v.name}</div>
+                    <div className="text-sidebar-muted text-[11px]">{formatBytes(v.freeBytes)} free of {formatBytes(v.totalBytes, 0)}</div>
+                  </div>
+                </div>
+                <div className="mt-1.5 h-1.5 rounded-full bg-sidebar-2 overflow-hidden">
+                  <div className="h-full rounded-full bg-gradient-to-r from-grad-start to-[#7C3AED]" style={{ width: `${v.totalBytes ? ((v.totalBytes - v.freeBytes) / v.totalBytes) * 100 : 0}%` }} />
+                </div>
               </div>
-            </div>
-            <div className="mt-3 h-2 rounded-full bg-sidebar-2 overflow-hidden">
-              <div className="h-full rounded-full bg-gradient-to-r from-grad-start to-[#7C3AED]" style={{ width: `${used}%` }} />
-            </div>
-            {external.length > 1 && <div className="text-sidebar-muted text-[11px] mt-2">+{external.length - 1} more connected drive(s)</div>}
+            ))}
+            {drives.length > shown.length && <div className="text-sidebar-muted text-[11px]">+{drives.length - shown.length} more drive(s)</div>}
           </div>
         )}
         <button onClick={() => navigate('settings')} title={engine?.message}

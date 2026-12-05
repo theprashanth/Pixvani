@@ -160,3 +160,17 @@ describe('export with Lightroom metadata (migration 012)', () => {
     expect(readFileSync(path.join(rec2.folder, 'IMG_2.JPG')).equals(files[2][1])).toBe(true)
   })
 })
+
+describe('stars and colour labels', () => {
+  it("the photographer's own marks win over Pixvani's suggestions", async () => {
+    const { ratingAndLabel, sidecarXmp } = await import('../apps/desktop/electron/services/xmp')
+    const base = { favourite: true, review: true, people: [], groupId: null }
+    expect(ratingAndLabel(base)).toEqual({ rating: 5, label: 'Yellow' })
+    expect(ratingAndLabel({ ...base, rating: 3, color: 'green' })).toEqual({ rating: 3, label: 'Green' })
+    expect(ratingAndLabel({ ...base, favourite: false, review: false })).toEqual({ rating: 0, label: null })
+    const x = sidecarXmp({ ...base, rating: 2, color: 'red' })
+    expect(x).toContain('<xmp:Rating>2</xmp:Rating>')
+    expect(x).toContain('<xmp:Label>Red</xmp:Label>')
+    expect(x).not.toContain('Yellow')
+  })
+})

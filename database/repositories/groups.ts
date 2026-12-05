@@ -66,8 +66,9 @@ export function loadQualityPhotos(db: Db, imageIds: number[]): QPhoto[] {
 
 function hydrateGroup(db: Db, r: GroupRow): DuplicateGroup {
   const members = db.prepare(`SELECT i.id imageId, i.filename, i.rel_path relPath, i.size_bytes sizeBytes, i.width, i.height, i.capture_time captureTime,
-      i.thumb_path IS NOT NULL hasThumb, i.face_count faceCount, i.phash, m.phash_distance phashDistance, m.exact_of_image_id exactOf
-    FROM similarity_group_members m JOIN images i ON i.id = m.image_id WHERE m.group_id = ?
+      i.thumb_path IS NOT NULL hasThumb, i.face_count faceCount, i.phash, m.phash_distance phashDistance, m.exact_of_image_id exactOf,
+      COALESCE(k.rating, 0) rating, k.color
+    FROM similarity_group_members m JOIN images i ON i.id = m.image_id LEFT JOIN photo_marks k ON k.image_id = i.id WHERE m.group_id = ?
     ORDER BY i.capture_time IS NULL, i.capture_time, i.rel_path`).all(r.id) as unknown as DuplicateGroup['members']
   const scores = r.kind === 'similar' ? scoreGroup(loadQualityPhotos(db, members.map((m) => m.imageId)), getPreferences(db).qualityWeights) : new Map()
   const pr = r as GroupRow & { project_id?: number }

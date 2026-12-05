@@ -138,7 +138,7 @@ export function photoMeta(db: Db, projectId: number): Map<number, PhotoMeta> {
     JOIN images i ON i.id = f.image_id WHERE i.project_id = ? AND c.label IS NOT NULL`).all(projectId) as { id: number; label: PersonLabel }[]) {
     people.set(r.id, [...(people.get(r.id) ?? []), r.label])
   }
-  return new Map(listReviewPhotos(db, projectId).map((p) => [p.imageId, { favourite: p.favourite, review: p.selection.review, people: people.get(p.imageId) ?? [], groupId: p.groupId }]))
+  return new Map(listReviewPhotos(db, projectId).map((p) => [p.imageId, { favourite: p.favourite, review: p.selection.review, people: people.get(p.imageId) ?? [], groupId: p.groupId, rating: p.rating, color: p.color }]))
 }
 
 class Stop extends Error { constructor(public reason: 'pause' | 'cancel' | 'disconnected', msg: string = reason) { super(msg) } }

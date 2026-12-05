@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
+  FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -112,6 +112,8 @@ export interface PixvaniApi {
     /** Phase 7 review grid: every photo with its decision. */
     photos(projectId: number): Promise<Result<ReviewPhoto[]>>
     setFavourite(imageId: number, on: boolean): Promise<Result<true>>
+    /** Star rating (0–5) and/or colour label; a field left out is kept. */
+    setMark(imageId: number, mark: Partial<PhotoMark>): Promise<Result<PhotoMark>>
   }
   exports: {
     /** What an export would copy now, where, and any problems (space, permissions). */
@@ -202,6 +204,7 @@ export const IPC = {
   selReset: 'selection:reset',
   selPhotos: 'selection:photos',
   selFavourite: 'selection:favourite',
+  selMark: 'selection:mark',
   exportPlan: 'export:plan',
   exportStart: 'export:start',
   exportPause: 'export:pause',

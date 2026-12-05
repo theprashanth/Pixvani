@@ -219,7 +219,7 @@ export interface DuplicateGroup {
   manual: boolean
   dismissed: boolean
   metrics: { maxPhashDistance?: number; timeSpanSec?: number | null; size?: number; faceAware?: boolean; people?: number; minSceneSim?: number | null; faceUncertain?: boolean; sequence?: boolean }
-  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null; quality?: QualityScore | null; selection?: SelectionDecision | null }[]
+  members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null; quality?: QualityScore | null; selection?: SelectionDecision | null; rating?: number; color?: ColorLabel | null }[]
 }
 
 /** Phase 6. 'reject' = not selected (nothing is ever deleted). auto = computed from groups and scores; false = the user's own choice. */
@@ -250,12 +250,18 @@ export interface ExportProgress {
 export interface ExportPlan { projectId: number; count: number; bytes: number; folder: string; freeBytes: number | null; problems: string[]; warnings: string[]; undecided: number; resumable: ExportRecord | null }
 
 /** Phase 7 review grid: one row per photo, in capture order. */
+/** Lightroom's colour labels (keys 6–9 set red, yellow, green, blue). */
+export type ColorLabel = 'red' | 'yellow' | 'green' | 'blue' | 'purple'
+/** A photographer's own marks on a photo: rating 0 (none) to 5 stars, and a colour label. */
+export interface PhotoMark { rating: number; color: ColorLabel | null }
+
 export interface ReviewPhoto {
   imageId: number; filename: string; captureTime: string | null; width: number | null; height: number | null; hasThumb: boolean
   /** The browser can show the original (JPEG/PNG/WebP); RAW and HEIC are previewed from the thumbnail. */
   previewable: boolean
   groupId: number | null; groupKind: GroupKind | null; groupSize: number; score: number | null
   selection: SelectionDecision; favourite: boolean
+  rating: number; color: ColorLabel | null
 }
 
 export interface DuplicateSummary {

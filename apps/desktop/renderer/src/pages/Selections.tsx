@@ -1,12 +1,13 @@
 import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, Grid3x3, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SELECTION_MODES } from '@shared/constants'
-import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonFace, PersonLabel, SimilaritySensitivity } from '@shared/types'
+import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonFace, PersonLabel, PhotoMark, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
 import { ReviewGrid } from '../components/ReviewGrid'
 import { FaceAvatar, FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
 import { FIT, ZoomImage, type ZoomView } from '../components/ZoomImage'
+import { ColorDot, markForKey, Stars } from '../components/Marks'
 import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -159,6 +160,11 @@ export function Selections() {
     void apply(d === 'keep' ? `${m.filename} kept` : d === 'reject' ? `${m.filename} left out` : `${m.filename} back to the automatic choice`,
       async () => { await call(px.selection.set(m.imageId, d)); return refreshed() }, async () => { await call(px.selection.set(m.imageId, prev)); return refreshed() })
   }
+  /** Stars / colour label from the viewer: shown at once, saved in the background (no toast: marks are quick and frequent). */
+  const mark = (m: { imageId: number }, mk: Partial<PhotoMark>) => {
+    setGroups((gs) => gs.map((g) => (g.members.some((x) => x.imageId === m.imageId) ? { ...g, members: g.members.map((x) => (x.imageId === m.imageId ? { ...x, ...mk } : x)) } : g)))
+    void call(px.selection.setMark(m.imageId, mk)).catch((e) => toast('error', (e as Error).message))
+  }
   /** Enter in the viewer: keep this shot, leave out the rest (which checks the group) and open the next group. */
   const acceptPick = (g: DuplicateGroup, imageId: number) => {
     const items = g.members.map((m) => ({ imageId: m.imageId, decision: (m.imageId === imageId ? 'keep' : 'reject') as 'keep' | 'reject' }))
@@ -230,7 +236,8 @@ export function Selections() {
             {sel && sel.keep > 0 && <Button size="sm" className="w-full mt-3" disabled={locked} onClick={() => navigate('reports', { projectId })}>Export {formatCount(sel.keep)} photos…</Button>}
           </Card>
           <Card className="p-2">
-            {counts.map((c) => (
+            {/* Duplicate kinds with nothing in them (a straight camera import has no copies) are not listed. */}
+            {counts.filter((c) => !(c.n === 0 && (c.key === 'exact' || c.key === 'identical') && filter !== c.key)).map((c) => (
               <button key={c.key} onClick={() => setFilter(c.key)} className={cx('w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left', filter === c.key ? 'bg-primary-soft text-primary' : 'hover:bg-bg')}>
                 <span className="[&>svg]:size-4">{c.icon}</span>
                 <span className="flex-1"><span className="block text-[13px] font-medium">{c.label}</span>{c.sub && <span className="block text-[11px] text-muted">{c.sub}</span>}</span>
@@ -338,7 +345,7 @@ export function Selections() {
         onConfirm={async () => { try { const r = await call(px.faces.clear(projectId)); toast('success', `Deleted ${formatCount(r.deleted)} face record(s).`); await load(false) } catch (e) { toast('error', (e as Error).message) } }} />
       {viewer && (() => {
         const vg = groups.find((g) => g.id === viewer.groupId)
-        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} faces={faces} onDecide={locked || busy ? undefined : decide} onAccept={locked || busy ? undefined : (id) => acceptPick(vg, id)}
+        return vg && <GroupViewer g={vg} projectId={projectId} imageId={viewer.imageId} faces={faces} onDecide={locked || busy ? undefined : decide} onAccept={locked || busy ? undefined : (id) => acceptPick(vg, id)} onMark={locked ? undefined : mark}
           onMove={(imageId) => { setViewer({ groupId: vg.id, imageId }); setFocus({ group: vg, imageId }) }} onClose={() => setViewer(null)} />
       })()}
     </div>
@@ -351,10 +358,11 @@ type Member = DuplicateGroup['members'][number]
  * Full-screen viewer for one group: the original (JPEG/PNG/WebP; RAW and HEIC from the thumbnail), every shot of the
  * group in a strip, side-by-side compare (with the kept shot or the previous shot) with what separates the two,
  * a faces grid (every shot's main faces in rows) for large group photos, and Keep / Leave out.
- * Keys: ← → move · P keep · X leave out · A automatic · C compare · V compare with kept/previous · F faces grid · Z / + / − / 0 zoom · Esc close.
+ * Keys: ← → move · P keep · X leave out · A automatic · C compare · V compare with kept/previous · F faces grid · Z / + / − zoom · 1–5 stars, 0 none · 6–9 colour · Esc close.
  */
-function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove, onClose }: {
+function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMark, onMove, onClose }: {
   g: DuplicateGroup; projectId: number; imageId: number; faces: FaceMap; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void
+  onMark?: (m: Member, mark: Partial<PhotoMark>) => void
   onAccept?: (imageId: number) => void; onMove: (id: number) => void; onClose: () => void
 }) {
   const [compare, setCompare] = useState(false)
@@ -374,8 +382,8 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
   const useVsPrev = vsPrev || lead.imageId === cur.imageId
   const other = compare && n > 1 ? (useVsPrev ? prev : lead) : null
   const otherLabel = other ? (useVsPrev ? 'Previous shot' : 'Kept shot') : ''
-  const keys = useRef({ cur, onDecide, onAccept, onMove, onClose, idx })
-  keys.current = { cur, onDecide, onAccept, onMove, onClose, idx }
+  const keys = useRef({ cur, onDecide, onAccept, onMark, onMove, onClose, idx })
+  keys.current = { cur, onDecide, onAccept, onMark, onMove, onClose, idx }
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const k = keys.current, n = g.members.length
@@ -391,6 +399,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
       else if (k.onDecide && key === 'p') k.onDecide(k.cur, 'keep')
       else if (k.onDecide && key === 'x') k.onDecide(k.cur, 'reject')
       else if (k.onDecide && key === 'a') k.onDecide(k.cur, null)
+      else if (k.onMark && markForKey(key, { rating: k.cur.rating ?? 0, color: k.cur.color ?? null })) k.onMark(k.cur, markForKey(key, { rating: k.cur.rating ?? 0, color: k.cur.color ?? null })!)
       else return
       e.preventDefault()
     }
@@ -424,6 +433,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
       </>}
       <div className="px-4 pt-3 pb-2 flex items-center gap-3 flex-wrap text-white/90 text-[13px]">
         <strong>{cur.filename}</strong>
+        <Stars rating={cur.rating ?? 0} className="text-[#f5c518]" /><ColorDot color={cur.color} />
         {cur.quality && <QualityChip q={cur.quality} />}
         {d && <span className={cx('text-[12px] px-2 py-0.5 rounded-full', d.decision === 'keep' ? 'bg-success text-white' : d.decision === 'reject' ? 'bg-white/15' : 'bg-warning text-white')}>
           {d.decision === 'keep' ? 'Kept' : d.decision === 'reject' ? 'Left out' : 'Your choice'}{!d.auto && ' · by you'}</span>}
@@ -447,7 +457,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
           </button>
         ))}
       </div>
-      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep only this, next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · click, scroll or Z zoom · Esc close. Nothing is deleted.</p>
+      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep only this, next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · 1–5 stars · 6–9 colour · click, scroll or Z zoom · Esc close. Nothing is deleted.</p>
     </div>
   )
 }

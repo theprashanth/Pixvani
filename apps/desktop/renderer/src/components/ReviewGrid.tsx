@@ -1,6 +1,7 @@
 import { Check, Columns2, Heart, Redo2, TriangleAlert, Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReviewPhoto } from '@shared/types'
+import type { PhotoMark, ReviewPhoto } from '@shared/types'
+import { ColorDot, markForKey, Stars } from './Marks'
 import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
 import { cx, formatCount } from '../lib/format'
@@ -11,16 +12,17 @@ import { FIT, ZoomImage, type ZoomView } from './ZoomImage'
  * Phase 7 review workspace: every photo of a project in a virtualised grid (only visible rows are rendered), with
  * keyboard culling, a full-size preview, side-by-side compare and undo/redo of every keep / leave-out / favourite.
  *
- * Keys: ← → ↑ ↓ move · Space preview · P keep · X leave out · A automatic · F favourite · C compare
+ * Keys: ← → ↑ ↓ move · Space preview · P keep · X leave out · A automatic · F favourite · 1–5 stars, 0 none · 6–9 colour · C compare
  *       (in compare: 1 keep left, 2 keep right, 3 keep both) · Esc close · ⌘Z undo · ⇧⌘Z redo
  */
-type Filter = 'all' | 'keep' | 'reject' | 'review' | 'favourite'
+type Filter = 'all' | 'keep' | 'reject' | 'review' | 'favourite' | 'rated'
 type Decision = 'keep' | 'reject' | null
 type Op = { kind: 'decision'; ids: number[]; before: Decision[]; after: Decision[] } | { kind: 'fav'; id: number; before: boolean; after: boolean }
+  | { kind: 'mark'; id: number; before: PhotoMark; after: PhotoMark }
 
 const TILE_W = 168, TILE_H = 126, GAP = 8
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all', label: 'All' }, { key: 'keep', label: 'Kept' }, { key: 'reject', label: 'Left out' }, { key: 'review', label: 'To check' }, { key: 'favourite', label: 'Favourites' }
+  { key: 'all', label: 'All' }, { key: 'keep', label: 'Kept' }, { key: 'reject', label: 'Left out' }, { key: 'review', label: 'To check' }, { key: 'favourite', label: 'Favourites' }, { key: 'rated', label: 'Rated or labelled' }
 ]
 const userChoice = (p: ReviewPhoto): Decision => (p.selection.auto ? null : (p.selection.decision as Decision))
 
@@ -42,11 +44,11 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
   useEffect(() => { void reload().catch((e) => toast('error', e.message)) }, [reload, toast])
 
   const list = useMemo(() => (photos ?? []).filter((p) =>
-    filter === 'all' ? true : filter === 'favourite' ? p.favourite : filter === 'review' ? p.selection.review : p.selection.decision === filter), [photos, filter])
+    filter === 'all' ? true : filter === 'favourite' ? p.favourite : filter === 'rated' ? p.rating > 0 || !!p.color : filter === 'review' ? p.selection.review : p.selection.decision === filter), [photos, filter])
   const cur = list[Math.min(cursor, list.length - 1)]
   const counts = useMemo(() => {
     const ps = photos ?? []
-    return { all: ps.length, keep: ps.filter((p) => p.selection.decision === 'keep').length, reject: ps.filter((p) => p.selection.decision === 'reject').length, review: ps.filter((p) => p.selection.review).length, favourite: ps.filter((p) => p.favourite).length }
+    return { all: ps.length, keep: ps.filter((p) => p.selection.decision === 'keep').length, reject: ps.filter((p) => p.selection.decision === 'reject').length, review: ps.filter((p) => p.selection.review).length, favourite: ps.filter((p) => p.favourite).length, rated: ps.filter((p) => p.rating > 0 || !!p.color).length }
   }, [photos])
 
   // Layout for virtualisation.
@@ -88,9 +90,14 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
     setPhotos((ps) => ps && ps.map((p) => (p.imageId === id ? { ...p, favourite: on } : p)))
     await call(api().selection.setFavourite(id, on))
   }
+  const applyMark = async (id: number, m: PhotoMark) => {
+    setPhotos((ps) => ps && ps.map((p) => (p.imageId === id ? { ...p, ...m } : p)))
+    await call(api().selection.setMark(id, m))
+  }
   const run = async (op: Op, dir: 'do' | 'undo') => {
     try {
       if (op.kind === 'decision') await applyDecision(op.ids, dir === 'do' ? op.after : op.before)
+      else if (op.kind === 'mark') await applyMark(op.id, dir === 'do' ? op.after : op.before)
       else await applyFav(op.id, dir === 'do' ? op.after : op.before)
     } catch (e) { toast('error', (e as Error).message); void reload() }
   }
@@ -125,6 +132,10 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
       else if (k === 'f') act({ kind: 'fav', id: cur.imageId, before: cur.favourite, after: !cur.favourite })
       else if (view === 'compare' && pair && ['1', '2', '3'].includes(k)) decide([cur, pair], k === '1' ? ['keep', 'reject'] : k === '2' ? ['reject', 'keep'] : ['keep', 'keep'])
       else if (k === 'p') decide([cur], ['keep'])
+      else if (view !== 'compare' && markForKey(k, cur)) {
+        const before = { rating: cur.rating, color: cur.color }
+        act({ kind: 'mark', id: cur.imageId, before, after: { ...before, ...markForKey(k, cur) } })
+      }
       else if (k === 'x') decide([cur], ['reject'])
       else if (k === 'a') decide([cur], [null])
     }
@@ -146,7 +157,7 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
         <button aria-label="Undo" title="Undo (⌘Z)" disabled={!undo.length || locked} onClick={doUndo} className="size-8 rounded-full border border-line flex items-center justify-center disabled:opacity-40"><Undo2 className="size-4" /></button>
         <button aria-label="Redo" title="Redo (⇧⌘Z)" disabled={!redo.length || locked} onClick={doRedo} className="size-8 rounded-full border border-line flex items-center justify-center disabled:opacity-40"><Redo2 className="size-4" /></button>
       </div>
-      <p className="text-[11px] text-muted">← → ↑ ↓ move · Space preview · P keep · X leave out · A automatic · F favourite · C compare · ⌘Z undo · ⇧⌘Z redo. Nothing is deleted.</p>
+      <p className="text-[11px] text-muted">← → ↑ ↓ move · Space preview · P keep · X leave out · A automatic · F favourite · 1–5 stars (0 none) · 6–9 colour label · C compare · ⌘Z undo · ⇧⌘Z redo. Nothing is deleted.</p>
 
       <div ref={scroller} onScroll={(e) => { const top = e.currentTarget.scrollTop; setBox((b) => ({ ...b, top })) }} className="relative h-[calc(100vh-260px)] min-h-[360px] overflow-auto rounded-xl border border-line bg-card">
         <div style={{ height: rows * (TILE_H + GAP) + GAP }} className="relative">
@@ -172,7 +183,7 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
             {(view === 'compare' && pair ? [cur, pair] : [cur]).map((p, side) => <Big key={p.imageId} p={p} projectId={projectId} label={view === 'compare' ? String(side + 1) : null} zoom={zoom} onZoom={setZoom} keys={side === 0} />)}
           </div>
           <div className="text-center text-[12px] text-white/70 pb-4">
-            {view === 'compare' ? '1 keep left · 2 keep right · 3 keep both · ← → next pair · click, scroll or Z zoom (both sides) · C or Esc close' : 'P keep · X leave out · F favourite · ← → next · click, scroll or Z zoom · C compare · Space or Esc close'}
+            {view === 'compare' ? '1 keep left · 2 keep right · 3 keep both · ← → next pair · click, scroll or Z zoom (both sides) · C or Esc close' : 'P keep · X leave out · F favourite · 1–5 stars · 6–9 colour · ← → next · click, scroll or Z zoom · C compare · Space or Esc close'}
           </div>
         </div>
       )}
@@ -197,6 +208,7 @@ function Tile({ p, projectId, active, style, onClick, onDoubleClick }: { p: Revi
       className={cx('rounded-thumb overflow-hidden bg-bg border-2', active ? 'border-primary ring-2 ring-primary/30' : 'border-transparent')}>
       {p.hasThumb ? <img loading="lazy" src={thumbUrl(projectId, p.imageId)} alt={p.filename} className={cx('size-full object-cover', p.selection.decision === 'reject' && 'opacity-40')} /> : <span className="text-[11px] text-muted">{p.filename}</span>}
       <Mark p={p} />
+      {(p.rating > 0 || p.color) && <span className="absolute bottom-1 right-1 flex items-center gap-1 px-1 rounded bg-black/60 text-[#f5c518]"><Stars rating={p.rating} /><ColorDot color={p.color} /></span>}
       {p.groupSize > 1 && <span className="absolute bottom-1 left-1 text-[9px] px-1.5 rounded bg-black/60 text-white flex items-center gap-1" title={`One of ${p.groupSize} grouped shots`}><Columns2 className="size-2.5" />{p.groupSize}{p.score != null && ` · ${p.score}`}</span>}
     </button>
   )
@@ -211,7 +223,7 @@ function Big({ p, projectId, label, zoom, onZoom, keys }: { p: ReviewPhoto; proj
           naturalWidth={p.width} view={zoom} onView={onZoom} keys={keys} />
       </div>
       <figcaption className="text-[12px] text-white/80 text-center">
-        {label && <strong className="mr-2">{label}</strong>}{p.filename}{!photoSources(projectId, p.imageId, p.filename, p.hasThumb).fullSrc && ' · HEIC/TIFF: preview from the thumbnail'}<Mark p={p} inline />
+        {label && <strong className="mr-2">{label}</strong>}{p.filename}<Stars rating={p.rating} className="ml-2 text-[#f5c518] align-middle" /><ColorDot color={p.color} className="ml-1.5 align-middle" />{!photoSources(projectId, p.imageId, p.filename, p.hasThumb).fullSrc && ' · HEIC/TIFF: preview from the thumbnail'}<Mark p={p} inline />
         <span className="block text-white/60">{p.selection.reason}</span>
       </figcaption>
     </figure>

@@ -1,7 +1,7 @@
 import type { Db } from '../connection'
 import { transaction } from '../connection'
 import { selectGroup, uniqueDecision, applyOverride, type Override } from '../../apps/desktop/electron/analysis/selection'
-import type { ReviewPhoto, SelectionDecision, SelectionMode, SelectionSummary } from '../../shared/types'
+import type { ColorLabel, PhotoMark, ReviewPhoto, SelectionDecision, SelectionMode, SelectionSummary } from '../../shared/types'
 import { listGroups } from './groups'
 
 export function projectMode(db: Db, projectId: number): SelectionMode {
@@ -110,6 +110,7 @@ export function listReviewPhotos(db: Db, projectId: number): ReviewPhoto[] {
     for (const { id } of db.prepare('SELECT id FROM images WHERE project_id = ?').all(projectId) as { id: number }[]) if (!all.has(id)) all.set(id, applyOverride(uniqueDecision(), ov.get(id)))
     followCompanions(db, projectId, all, ov)
     const fav = new Set((db.prepare('SELECT image_id id FROM favourites WHERE project_id = ?').all(projectId) as { id: number }[]).map((r) => r.id))
+    const marks = new Map((db.prepare('SELECT image_id id, rating, color FROM photo_marks WHERE project_id = ?').all(projectId) as { id: number; rating: number; color: ColorLabel | null }[]).map((r) => [r.id, r]))
     const rows = db.prepare(`SELECT id, filename, capture_time captureTime, width, height, thumb_path IS NOT NULL hasThumb FROM images
       WHERE project_id = ? ORDER BY capture_time IS NULL, capture_time, rel_path`).all(projectId) as { id: number; filename: string; captureTime: string | null; width: number | null; height: number | null; hasThumb: number }[]
     return rows.map((r) => {
@@ -117,10 +118,22 @@ export function listReviewPhotos(db: Db, projectId: number): ReviewPhoto[] {
       return {
         imageId: r.id, filename: r.filename, captureTime: r.captureTime, width: r.width, height: r.height, hasThumb: !!r.hasThumb, previewable: PREVIEWABLE.test(r.filename),
         groupId: i?.kind ? i.groupId : null, groupKind: i?.kind ?? null, groupSize: i?.size ?? 1, score: i?.score ?? null,
-        selection: all.get(r.id)!, favourite: fav.has(r.id)
+        selection: all.get(r.id)!, favourite: fav.has(r.id), rating: marks.get(r.id)?.rating ?? 0, color: marks.get(r.id)?.color ?? null
       }
     })
   })
+}
+
+/** Sets a photo's rating and/or colour label (a field left out is kept). A photo with neither has no row. */
+export function setMark(db: Db, imageId: number, mark: Partial<PhotoMark>) {
+  const r = db.prepare('SELECT project_id p FROM images WHERE id = ?').get(imageId) as { p: number } | undefined
+  if (!r) throw new Error('Photo not found')
+  const cur = (db.prepare('SELECT rating, color FROM photo_marks WHERE image_id = ?').get(imageId) as PhotoMark | undefined) ?? { rating: 0, color: null }
+  const next: PhotoMark = { rating: mark.rating ?? cur.rating, color: mark.color === undefined ? cur.color : mark.color }
+  if (!next.rating && !next.color) { db.prepare('DELETE FROM photo_marks WHERE image_id = ?').run(imageId); return next }
+  db.prepare(`INSERT INTO photo_marks (image_id, project_id, rating, color) VALUES (?, ?, ?, ?)
+    ON CONFLICT(image_id) DO UPDATE SET rating = excluded.rating, color = excluded.color, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).run(imageId, r.p, next.rating, next.color)
+  return next
 }
 
 export function setFavourite(db: Db, imageId: number, on: boolean) {

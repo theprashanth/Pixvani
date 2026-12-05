@@ -101,7 +101,7 @@ export function Exports() {
                 </ul>
                 <div className="mt-4 border-t border-line pt-3" data-testid="export-lightroom">
                   <div className="text-[13px] font-semibold mb-1">Lightroom metadata</div>
-                  <p className="text-[12px] text-muted mb-1">Favourites get 5 stars, photos worth a check a yellow label, and every copy gets keywords for its people and shot group.</p>
+                  <p className="text-[12px] text-muted mb-1">Your stars and colour labels are written as they are; otherwise favourites get 5 stars and photos worth a check a yellow label. Every copy gets keywords for its people and shot group.</p>
                   <Toggle checked={opts.xmpSidecars} onChange={(v) => setOpts((o) => ({ ...o, xmpSidecars: v }))} label="Lightroom sidecars for RAW files"
                     description="Writes a small .xmp file beside each RAW copy (CR2, NEF, ARW…). An .xmp already in the folder is never replaced." />
                   <Toggle checked={opts.xmpEmbed} onChange={(v) => setOpts((o) => ({ ...o, xmpEmbed: v }))} label="Write Lightroom metadata into JPEG copies"
