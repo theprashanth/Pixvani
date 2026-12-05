@@ -42,14 +42,14 @@ export function Help() {
       <Card className="p-5 mt-4">
         <h3 className="text-[15px] font-semibold mb-2">Keyboard shortcuts (review workspace)</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[13px] text-fg-2">
-          {[['← → ↑ ↓', 'Move'], ['Space', 'Preview'], ['P', 'Keep'], ['X', 'Leave out'], ['A', 'Automatic choice'], ['F', 'Favourite'], ['C', 'Compare (1 / 2 / 3 pick)'], ['Esc', 'Close preview'], ['⌘ Z', 'Undo'], ['⇧ ⌘ Z', 'Redo']].map(([k, d]) => (
+          {[['← → ↑ ↓', 'Move'], ['Space', 'Preview'], ['P', 'Keep'], ['X', 'Leave out'], ['A', 'Automatic choice'], ['F', 'Favourite'], ['C', 'Compare (1 / 2 / 3 pick)'], ['Z', 'Zoom 100% / fit (or click)'], ['+ −', 'Zoom in / out'], ['Esc', 'Close preview'], ['⌘ Z', 'Undo'], ['⇧ ⌘ Z', 'Redo']].map(([k, d]) => (
             <div key={k} className="flex items-center gap-2"><kbd className="px-2 py-0.5 rounded border border-line bg-bg font-mono text-[12px] text-fg">{k}</kbd>{d}</div>
           ))}
         </div>
         <p className="text-[12px] text-muted mt-3">In Selections → All photos. Nothing is ever deleted; leaving a photo out only excludes it from the selection.</p>
         <h4 className="text-[13px] font-semibold mt-4 mb-2">Group viewer (click a photo in a group)</h4>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[13px] text-fg-2">
-          {[['← →', 'Next / previous shot'], ['Enter', 'Keep only this shot, next group'], ['P', 'Keep'], ['X', 'Leave out'], ['A', 'Automatic choice'], ['C', 'Compare, with what differs'], ['V', 'Compare with kept / previous shot'], ['F', 'Faces of every shot'], ['Esc', 'Close']].map(([k, d]) => (
+          {[['← →', 'Next / previous shot'], ['Enter', 'Keep only this shot, next group'], ['P', 'Keep'], ['X', 'Leave out'], ['A', 'Automatic choice'], ['C', 'Compare, with what differs'], ['V', 'Compare with kept / previous shot'], ['F', 'Faces of every shot'], ['Z', 'Zoom 100% / fit (or click)'], ['+ − 0', 'Zoom in / out / fit'], ['Esc', 'Close']].map(([k, d]) => (
             <div key={k} className="flex items-center gap-2"><kbd className="px-2 py-0.5 rounded border border-line bg-bg font-mono text-[12px] text-fg">{k}</kbd>{d}</div>
           ))}
         </div>

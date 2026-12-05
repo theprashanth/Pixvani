@@ -6,6 +6,7 @@ import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
 import { ReviewGrid, origUrl } from '../components/ReviewGrid'
 import { FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
+import { FIT, ZoomImage, type ZoomView } from '../components/ZoomImage'
 import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
@@ -344,7 +345,7 @@ const PREVIEWABLE = /\.(jpe?g|png|webp)$/i
  * Full-screen viewer for one group: the original (JPEG/PNG/WebP; RAW and HEIC from the thumbnail), every shot of the
  * group in a strip, side-by-side compare (with the kept shot or the previous shot) with what separates the two,
  * a faces grid (every shot's main faces in rows) for large group photos, and Keep / Leave out.
- * Keys: ← → move · P keep · X leave out · A automatic · C compare · V compare with kept/previous · F faces grid · Esc close.
+ * Keys: ← → move · P keep · X leave out · A automatic · C compare · V compare with kept/previous · F faces grid · Z / + / − / 0 zoom · Esc close.
  */
 function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove, onClose }: {
   g: DuplicateGroup; projectId: number; imageId: number; faces: FaceMap; onDecide?: (m: Member, d: 'keep' | 'reject' | null) => void
@@ -353,6 +354,10 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
   const [compare, setCompare] = useState(false)
   const [vsPrev, setVsPrev] = useState(false)
   const [grid, setGrid] = useState(false)
+  // One zoom for the viewer: it stays while moving between shots of the group and is shared by both sides of compare,
+  // so the same eyes can be checked shot after shot.
+  const [zoom, setZoom] = useState<ZoomView>(FIT)
+  useEffect(() => setZoom(FIT), [g.id])
   const n = g.members.length
   const idx = Math.max(0, g.members.findIndex((m) => m.imageId === imageId))
   const cur = g.members[idx]
@@ -401,7 +406,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
       {grid ? <FacesGrid members={g.members} faces={faces} projectId={projectId} currentId={cur.imageId} onDecide={onDecide}
         onPick={(id) => { onMove(id); setGrid(false) }} /> : <>
       <div className="relative flex-1 min-h-0 flex gap-2 px-4">
-        {(other && useVsPrev ? [other, cur] : [cur, ...(other ? [other] : [])]).map((m) => <ViewerPhoto key={m.imageId} m={m} projectId={projectId} label={other ? (m === cur ? 'This shot' : otherLabel) : null} />)}
+        {(other && useVsPrev ? [other, cur] : [cur, ...(other ? [other] : [])]).map((m) => <ViewerPhoto key={m.imageId} m={m} projectId={projectId} label={other ? (m === cur ? 'This shot' : otherLabel) : null} zoom={zoom} onZoom={setZoom} keys={m === cur} />)}
         {g.members.length > 1 && <>
           <button onClick={() => onMove(g.members[(idx - 1 + g.members.length) % g.members.length].imageId)} aria-label="Previous photo" className="absolute left-6 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center"><ChevronLeft className="size-6" /></button>
           <button onClick={() => onMove(g.members[(idx + 1) % g.members.length].imageId)} aria-label="Next photo" className="absolute right-6 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/50 hover:bg-black/70 text-white flex items-center justify-center"><ChevronRight className="size-6" /></button>
@@ -436,20 +441,19 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMove,
           </button>
         ))}
       </div>
-      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep only this, next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · Esc close. Nothing is deleted.</p>
+      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep only this, next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · click, scroll or Z zoom · Esc close. Nothing is deleted.</p>
     </div>
   )
 }
 
-function ViewerPhoto({ m, projectId, label }: { m: Member; projectId: number; label: string | null }) {
-  const [full, setFull] = useState(false)
+function ViewerPhoto({ m, projectId, label, zoom, onZoom, keys }: { m: Member; projectId: number; label: string | null; zoom: ZoomView; onZoom: (v: ZoomView) => void; keys: boolean }) {
   const previewable = PREVIEWABLE.test(m.filename)
   return (
     <figure className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 m-0">
-      <div className="relative flex-1 min-h-0 w-full flex items-center justify-center">
-        {/* Thumbnail at once, then the full-resolution original once it has loaded. */}
-        {m.hasThumb && <img src={thumbUrl(projectId, m.imageId)} alt="" className={cx('max-w-full max-h-full object-contain', full && 'hidden')} />}
-        {previewable && <img src={origUrl(m.imageId)} alt={m.filename} onLoad={() => setFull(true)} className={cx('max-w-full max-h-full object-contain', !full && 'hidden')} />}
+      <div className="relative flex-1 min-h-0 w-full">
+        {/* Thumbnail at once, then the full-resolution original once it has loaded. Click, scroll or Z to zoom. */}
+        <ZoomImage thumbSrc={m.hasThumb ? thumbUrl(projectId, m.imageId) : undefined} fullSrc={previewable ? origUrl(m.imageId) : undefined} alt={m.filename}
+          naturalWidth={m.width} view={zoom} onView={onZoom} keys={keys} />
       </div>
       {(label || !previewable) && <figcaption className="text-[12px] text-white/70">{label && <strong className="mr-2 text-white">{label}</strong>}{label && m.filename}{!previewable && ' · RAW/HEIC: preview from the thumbnail'}</figcaption>}
     </figure>
@@ -489,8 +493,10 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
     call(api().faces.ofPerson(person.id, 24)).then((f) => { if (live) setFaces(f) }).catch((e) => { if (live) { setFaces([]); toast('error', (e as Error).message) } })
     return () => { live = false }
   }, [person.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setOrig(true), [at])
   const f = faces?.[at]
+  // Opens zoomed onto the face (about a third of the frame), so the person is easy to recognise; click to see the whole photo.
+  const [zoom, setZoom] = useState<ZoomView>(FIT)
+  useEffect(() => { setOrig(PREVIEWABLE.test(f?.fileName ?? '')); if (f) setZoom({ z: Math.max(1, Math.min(6, 0.33 / Math.max(f.w, f.h))), cx: f.x + f.w / 2, cy: f.y + f.h / 2 }) }, [f?.imageId]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal open onClose={onClose} width={760} title={person.label ? `${person.label[0].toUpperCase()}${person.label.slice(1)}` : 'Who is this?'}>
       <div className="flex items-center gap-3 text-[12px] mb-2">
@@ -507,12 +513,9 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
         {!faces ? <span className="size-5 rounded-full border-2 border-white/70 border-t-transparent animate-spin" />
           : !f ? <span className="text-white/70 text-[12px]">No faces to show.</span>
           : (
-            <div className="relative max-h-full max-w-full inline-flex">
-              <img key={`${f.imageId}-${orig}`} src={orig ? origUrl(f.imageId) : thumbUrl(projectId, f.imageId)} alt={f.fileName} onError={() => setOrig(false)}
-                className="max-h-[48vh] max-w-full object-contain" />
-              <div className="absolute border-2 border-primary rounded shadow-[0_0_0_9999px_rgba(0,0,0,0.25)] pointer-events-none"
-                style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` }} />
-            </div>
+            <ZoomImage key={f.imageId} thumbSrc={thumbUrl(projectId, f.imageId)} fullSrc={orig ? origUrl(f.imageId) : undefined} alt={f.fileName} view={zoom} onView={setZoom} keys>
+              <div className="absolute border-2 border-primary rounded" style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%` }} />
+            </ZoomImage>
           )}
       </div>
       {f && <div className="text-[11px] text-muted mt-1 truncate">{f.fileName}</div>}

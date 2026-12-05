@@ -5,6 +5,7 @@ import { api, call } from '../services/api'
 import { useApp } from '../stores/app'
 import { cx, formatCount } from '../lib/format'
 import { thumbUrl } from '../lib/progress'
+import { FIT, ZoomImage, type ZoomView } from './ZoomImage'
 
 /**
  * Phase 7 review workspace: every photo of a project in a virtualised grid (only visible rows are rendered), with
@@ -30,6 +31,9 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
   const [filter, setFilter] = useState<Filter>('all')
   const [cursor, setCursor] = useState(0)
   const [view, setView] = useState<'grid' | 'preview' | 'compare'>('grid')
+  // Zoom stays while moving between photos (check the same face across a burst) and is shared in compare.
+  const [zoom, setZoom] = useState<ZoomView>(FIT)
+  useEffect(() => { if (view === 'grid') setZoom(FIT) }, [view])
   const [undo, setUndo] = useState<Op[]>([])
   const [redo, setRedo] = useState<Op[]>([])
   const scroller = useRef<HTMLDivElement>(null)
@@ -166,10 +170,10 @@ export function ReviewGrid({ projectId, locked, onChanged }: { projectId: number
       {view !== 'grid' && cur && (
         <div className="fixed inset-0 z-50 bg-black flex flex-col" role="dialog" aria-label={view === 'compare' ? 'Compare photos' : 'Photo preview'} onClick={() => setView('grid')}>
           <div className="flex-1 flex gap-2 p-4 min-h-0" onClick={(e) => e.stopPropagation()}>
-            {(view === 'compare' && pair ? [cur, pair] : [cur]).map((p, side) => <Big key={p.imageId} p={p} projectId={projectId} label={view === 'compare' ? String(side + 1) : null} />)}
+            {(view === 'compare' && pair ? [cur, pair] : [cur]).map((p, side) => <Big key={p.imageId} p={p} projectId={projectId} label={view === 'compare' ? String(side + 1) : null} zoom={zoom} onZoom={setZoom} keys={side === 0} />)}
           </div>
           <div className="text-center text-[12px] text-white/70 pb-4">
-            {view === 'compare' ? '1 keep left · 2 keep right · 3 keep both · ← → next pair · C or Esc close' : 'P keep · X leave out · F favourite · ← → next · C compare · Space or Esc close'}
+            {view === 'compare' ? '1 keep left · 2 keep right · 3 keep both · ← → next pair · click, scroll or Z zoom (both sides) · C or Esc close' : 'P keep · X leave out · F favourite · ← → next · click, scroll or Z zoom · C compare · Space or Esc close'}
           </div>
         </div>
       )}
@@ -199,14 +203,13 @@ function Tile({ p, projectId, active, style, onClick, onDoubleClick }: { p: Revi
   )
 }
 
-function Big({ p, projectId, label }: { p: ReviewPhoto; projectId: number; label: string | null }) {
-  const [full, setFull] = useState(false)
+function Big({ p, projectId, label, zoom, onZoom, keys }: { p: ReviewPhoto; projectId: number; label: string | null; zoom: ZoomView; onZoom: (v: ZoomView) => void; keys: boolean }) {
   return (
     <figure className="flex-1 min-w-0 flex flex-col items-center justify-center gap-2 m-0">
-      <div className="relative flex-1 min-h-0 w-full flex items-center justify-center">
-        {/* Thumbnail first, then the original (JPEG/PNG/WebP) once it has loaded. */}
-        <img src={thumbUrl(projectId, p.imageId)} alt="" className={cx('max-w-full max-h-full object-contain', full && 'hidden')} />
-        {p.previewable && <img src={origUrl(p.imageId)} alt={p.filename} onLoad={() => setFull(true)} className={cx('max-w-full max-h-full object-contain', !full && 'hidden')} />}
+      <div className="relative flex-1 min-h-0 w-full">
+        {/* Thumbnail first, then the original (JPEG/PNG/WebP) once it has loaded. Click, scroll or Z to zoom. */}
+        <ZoomImage thumbSrc={p.hasThumb ? thumbUrl(projectId, p.imageId) : undefined} fullSrc={p.previewable ? origUrl(p.imageId) : undefined} alt={p.filename}
+          naturalWidth={p.width} view={zoom} onView={onZoom} keys={keys} />
       </div>
       <figcaption className="text-[12px] text-white/80 text-center">
         {label && <strong className="mr-2">{label}</strong>}{p.filename}{!p.previewable && ' · RAW/HEIC: preview from the thumbnail'}<Mark p={p} inline />
