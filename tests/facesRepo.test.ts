@@ -3,7 +3,7 @@ import { openDatabase, type Db } from '../database/connection'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
 import { getGroup, listGroups, loadDupItems, mergeGroups, replaceAutoGroups, splitGroup } from '../database/repositories/groups'
-import { clearFacialData, faceStats, facesForImages, facesOfPerson, listPeople, rebuildPersonClusters, saveFaceResults, setPersonLabel } from '../database/repositories/faces'
+import { clearFacialData, coverFace, faceStats, facesForImages, facesOfPerson, listPeople, rebuildPersonClusters, saveFaceResults, setPersonLabel } from '../database/repositories/faces'
 import { DEFAULT_SELECTION_PREFERENCES } from '../shared/constants'
 
 const vec = (d: number, hot: number, noise = 0) => {
@@ -61,6 +61,29 @@ describe('faces repository (migration 004)', () => {
     expect(got.map((f) => f.imageId)).toEqual([ids[1], ids[0], ids[2]])
     expect(got[1]).toMatchObject({ x: 0.5, y: 0.5, fileName: 'IMG_0.JPG' })
     expect(facesOfPerson(db, p.id, 1)).toHaveLength(1)
+  })
+
+  it('a person\'s picture is a clear front-facing face, not the largest detection', () => {
+    const f = (size_px: number, confidence: number, yaw: number, eyes_found: number, q_sharpness = 500) => ({ size_px, confidence, yaw, eyes_found, q_sharpness })
+    const faces = [f(300, 0.82, 0, 0), f(250, 0.95, 0.8, 1), f(150, 0.94, 0.1, 1), f(160, 0.93, 0.0, 1, 50), f(60, 0.95, 0, 1)]
+    // 300: a doubtful detection without eyes; 250: turned away; 160: blurred. 150 is the clear front face.
+    expect(coverFace(faces, [0, 1, 2, 3, 4])).toBe(2)
+    expect(coverFace([f(300, 0.82, 0, 0), f(80, 0.5, 0, 0)], [0, 1])).toBe(0) // nothing clear: the best of what there is
+  })
+
+  it('only people seen clearly at least once are marked clear, and their clear face is their picture', () => {
+    const { db, pid, ids } = setup(3)
+    saveFaceResults(db, pid, ids.map((id, k) => ({ id, ok: true, faces: [face(3, 0, k + 1), face(9, 1, k + 1)], image_embedding: vec(384, 5) })))
+    rebuildPersonClusters(db, pid)
+    // Person 3 is sharp and front-facing in photo 1 only; person 9 is never sharp.
+    db.prepare("UPDATE faces SET eyes_found = 1, confidence = 0.95, yaw = 0, q_sharpness = 40").run()
+    const p3 = (db.prepare('SELECT f.id, f.cluster_id c FROM faces f WHERE f.image_id = ? AND f.x < 0.2').get(ids[1]) as { id: number; c: number })
+    db.prepare('UPDATE faces SET q_sharpness = 300 WHERE id = ?').run(p3.id)
+    db.prepare('UPDATE person_clusters SET cover_face_id = NULL').run()
+    const people = listPeople(db, pid)
+    const clear = people.find((p) => p.id === p3.c)!
+    expect(clear).toMatchObject({ clear: true, coverFaceId: p3.id })
+    expect(people.filter((p) => p.id !== p3.c).every((p) => !p.clear)).toBe(true)
   })
 
   it('a failed analysis is recorded as failed, and the photo still groups by hashes', () => {

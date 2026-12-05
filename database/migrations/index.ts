@@ -10,6 +10,7 @@ import m009 from './009_selection.sql?raw'
 import m010 from './010_favourites.sql?raw'
 import m011 from './011_exports.sql?raw'
 import m012 from './012_export_metadata.sql?raw'
+import m013 from './013_person_covers.sql?raw'
 
 export interface Migration { version: number; name: string; sql: string }
 
@@ -26,5 +27,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 9, name: 'selection', sql: m009 },
   { version: 10, name: 'favourites', sql: m010 },
   { version: 11, name: 'exports', sql: m011 },
-  { version: 12, name: 'export_metadata', sql: m012 }
+  { version: 12, name: 'export_metadata', sql: m012 },
+  { version: 13, name: 'person_covers', sql: m013 }
 ]

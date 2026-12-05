@@ -5,7 +5,7 @@ import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
 import { ReviewGrid, origUrl } from '../components/ReviewGrid'
-import { FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
+import { FaceAvatar, FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
 import { FIT, ZoomImage, type ZoomView } from '../components/ZoomImage'
 import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
@@ -46,6 +46,11 @@ export function Selections() {
   const [faceSummary, setFaceSummary] = useState<FaceSummary | null>(null)
   const [people, setPeople] = useState<PersonCluster[]>([])
   const [person, setPerson] = useState<PersonCluster | null>(null)
+  const [showSmall, setShowSmall] = useState(false)
+  // Only people seen at least once clearly (front-facing, sharp, big enough) are listed; the rest are blurred, turned or
+  // far away and cannot be recognised. Labelled people always show.
+  const shownPeople = people.filter((p) => showSmall || p.label || p.clear)
+  const hiddenPeople = people.length - shownPeople.length
   const groupsRef = useRef<DuplicateGroup[]>([])
   groupsRef.current = groups
   /** Labels change the scores (the bride and groom count 3×), and scores are computed live: re-read the selection
@@ -251,12 +256,14 @@ export function Selections() {
               <p className="text-[12px] text-muted mt-2">No face analysis yet. Install the AI models in Settings, then process this project again.</p>
             ) : faceSummary && (
               <>
-                <p className="text-[12px] text-fg-2 mt-1">{formatCount(faceSummary.faces)} faces in {formatCount(faceSummary.analysed)} photos · {formatCount(people.length)} recurring people{faceSummary.pending > 0 && <span className="text-warning"> · {formatCount(faceSummary.pending)} not analysed</span>}</p>
-                <div className="mt-2 grid grid-cols-4 gap-1.5 max-h-[220px] overflow-auto">
-                  {people.slice(0, 40).map((p) => (
-                    <div key={p.id} className="flex flex-col items-center gap-0.5" title={`Seen in ${p.photoCount} photo(s)${p.labelSource === 'reference' ? ' · matched to your reference photos' : ''}`}>
+                <p className="text-[12px] text-fg-2 mt-1">{formatCount(faceSummary.faces)} faces in {formatCount(faceSummary.analysed)} photos · {formatCount(shownPeople.length)} people{hiddenPeople > 0 && !showSmall ? ' seen clearly' : ''}{faceSummary.pending > 0 && <span className="text-warning"> · {formatCount(faceSummary.pending)} not analysed</span>}</p>
+                {hiddenPeople > 0 && <label className="flex items-center gap-1.5 text-[11px] text-muted mt-1" title="People never seen clearly (always blurred, turned away or far off): hard to recognise">
+                  <input type="checkbox" checked={showSmall} onChange={(e) => setShowSmall(e.target.checked)} />Show {formatCount(hiddenPeople)} more, never seen clearly</label>}
+                <div className="mt-2 grid grid-cols-[repeat(4,minmax(0,1fr))] gap-1.5 max-h-[220px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+                  {shownPeople.map((p) => (
+                    <div key={p.id} className="min-w-0 flex flex-col items-center gap-0.5" title={`Seen in ${p.photoCount} photo(s)${p.labelSource === 'reference' ? ' · matched to your reference photos' : ''}`}>
                       <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full hover:ring-2 hover:ring-primary focus-visible:ring-2 focus-visible:ring-primary outline-none">
-                        {p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} /> : <div className="size-11 rounded-full bg-bg" />}
+                        <PersonAvatar projectId={projectId} p={p} size={40} />
                       </button>
                       <select aria-label="Optional label" className={cx('w-full text-[9px] bg-transparent text-center', p.labelSource === 'reference' ? 'text-primary' : 'text-fg-2')} value={p.label ?? ''} disabled={locked}
                         onChange={(e) => void labelPerson(p, (e.target.value || null) as PersonLabel | null)}>
@@ -271,7 +278,7 @@ export function Selections() {
             <div className="text-[12px] font-semibold mt-3 mb-1">Who's who</div>
             <p className="text-[11px] text-muted mb-1.5">Reference photos label matching people (blue). Your own labels always win.</p>
             <WhoIsWho projectId={projectId} people={people} disabled={locked}
-              renderPerson={(p) => <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full outline-none ring-2 ring-fg-2/30 hover:ring-primary">{p.coverImageId ? <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} size="size-9" /> : <div className="size-9 rounded-full bg-bg" />}</button>} onChanged={() => { void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined); void recheck() }} />
+              renderPerson={(p) => <button aria-label="See this person larger" onClick={() => setPerson(p)} className="rounded-full outline-none ring-2 ring-fg-2/30 hover:ring-primary"><PersonAvatar projectId={projectId} p={p} size={36} /></button>} onChanged={() => { void call(px.faces.people(projectId)).then(setPeople).catch(() => undefined); void recheck() }} />
             <label className="flex items-center gap-2 text-[12px] mt-3"><input type="checkbox" checked={showFaces} onChange={(e) => setShowFaces(e.target.checked)} />Show face boxes</label>
             <button className="text-[11px] text-muted hover:text-error mt-2 underline" disabled={locked} onClick={() => setClearFaces(true)}>Clear facial data for this project</button>
           </Card>
@@ -523,13 +530,20 @@ function PersonView({ projectId, person, locked, onClose, onLabel }: {
         <div className="flex flex-wrap gap-1.5 mt-2" data-testid="person-faces">
           {faces.map((x, i) => (
             <button key={x.imageId} aria-label={`Show ${x.fileName}`} onClick={() => setAt(i)} className={cx('rounded-full outline-none', i === at ? 'ring-2 ring-primary' : 'hover:ring-2 hover:ring-line')}>
-              <FaceCrop projectId={projectId} imageId={x.imageId} box={x} />
+              <FaceAvatar projectId={projectId} shot={{ imageId: x.imageId, filename: x.fileName }} face={x} size={44} placeholder={<FaceCrop projectId={projectId} imageId={x.imageId} box={x} />} />
             </button>
           ))}
         </div>
       )}
     </Modal>
   )
+}
+
+/** A person's picture: their largest face, cropped from the original (the quick thumbnail crop shows first). */
+function PersonAvatar({ projectId, p, size }: { projectId: number; p: PersonCluster; size: number }) {
+  if (!p.coverImageId || !p.coverFaceId) return <div className="rounded-full bg-bg" style={{ width: size, height: size }} />
+  const thumb = <FaceCrop projectId={projectId} imageId={p.coverImageId} box={p} size={size === 40 ? 'size-10' : 'size-9'} />
+  return <FaceAvatar projectId={projectId} shot={{ imageId: p.coverImageId, filename: p.coverFileName ?? '' }} face={{ id: p.coverFaceId, x: p.x, y: p.y, w: p.w, h: p.h }} size={size} placeholder={thumb} />
 }
 
 function FaceCrop({ projectId, imageId, box, size = 'size-11' }: { projectId: number; imageId: number; box: { x: number; y: number; w: number; h: number }; size?: string }) {

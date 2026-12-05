@@ -280,8 +280,14 @@ export interface ReferenceFace { id: number; label: PersonLabel; sourceName: str
 export interface ReferenceAddResult { added: number; failed: { name: string; error: string }[]; matched: number; /** Faces in a family group photo left out because they match the bride or groom. */ skipped?: number }
 /** labelSource: 'user' (set in the People panel, always wins) or 'reference' (matched to a reference photo). */
 /** One face of a person, box normalised 0..1 in the oriented photo. */
-export interface PersonFace { imageId: number; fileName: string; x: number; y: number; w: number; h: number }
-export interface PersonCluster { id: number; label: PersonLabel | null; labelSource: 'user' | 'reference' | null; faceCount: number; photoCount: number; coverImageId: number | null; x: number; y: number; w: number; h: number }
+export interface PersonFace { id: number; imageId: number; fileName: string; x: number; y: number; w: number; h: number }
+export interface PersonCluster {
+  id: number; label: PersonLabel | null; labelSource: 'user' | 'reference' | null; faceCount: number; photoCount: number
+  /** The person's picture: their best clear face (see coverFace). */
+  coverImageId: number | null; coverFaceId: number | null; coverFileName: string | null; x: number; y: number; w: number; h: number
+  /** Has at least one clear face (front-facing, eyes found, sharp, big enough): only these are listed by default. */
+  clear: boolean
+}
 
 export interface FaceSummary { analysed: number; pending: number; failed: number; faces: number; people: number }
 

@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { compareShots } from '@shared/compare'
 import type { DuplicateGroup, FaceBox, PersonLabel } from '@shared/types'
 import { cx } from '../lib/format'
@@ -55,13 +55,17 @@ interface Row { m: Member; cells: Record<string, FaceBox> }
 const LABEL_ORDER: (PersonLabel | null)[] = ['bride', 'groom']
 /** Faces of unrecognised people join a column when their centre is this close to the column's average (fraction of the frame). */
 const NEAR = 0.07
+/** A detection with no eyes found below this confidence is often not a face (flowers, hands, idols; checked by eye on the
+ *  real project, 2026-12-05) and has no eyes to check anyway: left out of the faces grid. */
+const NO_EYES_MIN_CONF = 0.8
+const showInGrid = (f: FaceBox) => (f.state?.main ?? true) && !(f.state?.turned && f.confidence < NO_EYES_MIN_CONF)
 
 /** Lines up the main faces of every shot into columns, one per person: by recognised person first, then by position. */
 export function buildFaceColumns(members: Member[], faces: Record<number, FaceBox[]>): { columns: Column[]; rows: Row[] } {
   const cols = new Map<string, Column>()
   let unknown = 0
   const rows: Row[] = members.map((m) => {
-    const fs = (faces[m.imageId] ?? []).filter((f) => f.state?.main ?? true)
+    const fs = (faces[m.imageId] ?? []).filter(showInGrid)
     const cells: Record<string, FaceBox> = {}
     for (const f of [...fs].sort((a, b) => (a.clusterId == null ? 1 : 0) - (b.clusterId == null ? 1 : 0))) {
       const fx = f.x + f.w / 2, fy = f.y + f.h / 2
@@ -186,7 +190,9 @@ const CROP_PX = 160
 const MAX_CROPS = 1500
 
 /** Crops the given faces of one shot: from the original when the browser can read it, else the thumbnail. */
-async function faceCrops(m: Member, projectId: number, faces: FaceBox[], job: { cancelled: boolean }): Promise<Map<number, ImageBitmap>> {
+type Shot = Pick<Member, 'imageId' | 'filename'>
+type Box = Pick<FaceBox, 'id' | 'x' | 'y' | 'w' | 'h'>
+async function faceCrops(m: Shot, projectId: number, faces: Box[], job: { cancelled: boolean }): Promise<Map<number, ImageBitmap>> {
   if (faces.every((f) => crops.has(f.id))) return crops
   const bmp = await loadBitmap(m, projectId, job)
   if (!bmp) return crops
@@ -207,7 +213,7 @@ async function faceCrops(m: Member, projectId: number, faces: FaceBox[], job: { 
  *  the app's CSP allows pixvani-media: for images only, and the element applies the EXIF orientation like the viewer does. */
 let active = 0
 const waiting: (() => void)[] = []
-async function loadBitmap(m: Member, projectId: number, job: { cancelled: boolean }): Promise<ImageBitmap | null> {
+async function loadBitmap(m: Shot, projectId: number, job: { cancelled: boolean }): Promise<ImageBitmap | null> {
   if (active >= 2) await new Promise<void>((r) => waiting.push(r))
   active++
   try {
@@ -225,4 +231,44 @@ async function loadBitmap(m: Member, projectId: number, job: { cancelled: boolea
     active--
     waiting.shift()?.()
   }
+}
+
+/**
+ * One face, cropped from the original photo (sharp even for a small face in a 24 MP shot), drawn round.
+ * `placeholder` shows until the crop is ready (e.g. the quick crop from the thumbnail).
+ */
+export function FaceAvatar({ projectId, shot, face, size, placeholder, className }: {
+  projectId: number; shot: Shot; face: Box; size: number; placeholder?: React.ReactNode; className?: string
+}) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [ready, setReady] = useState(false)
+  // Decode only once on screen: a scrolling list of people would otherwise open every original at once.
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const el = ref.current?.parentElement
+    if (!el || seen) return
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect() } }, { rootMargin: '100px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [seen])
+  useEffect(() => {
+    if (!seen) return
+    const job = { cancelled: false }
+    setReady(false)
+    void faceCrops(shot, projectId, [face], job).then((all) => {
+      const crop = all.get(face.id), cv = ref.current
+      if (job.cancelled || !crop || !cv) return
+      const dpr = window.devicePixelRatio || 1
+      cv.width = cv.height = Math.round(size * dpr)
+      cv.getContext('2d')!.drawImage(crop, 0, 0, cv.width, cv.height)
+      setReady(true)
+    })
+    return () => { job.cancelled = true }
+  }, [seen, projectId, shot.imageId, face.id, size]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className={cx('relative rounded-full overflow-hidden bg-bg', className)} style={{ width: size, height: size }}>
+      {!ready && placeholder}
+      <canvas ref={ref} style={{ width: size, height: size }} className={cx('absolute inset-0', !ready && 'invisible')} />
+    </div>
+  )
 }
