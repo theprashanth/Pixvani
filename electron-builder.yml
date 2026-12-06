@@ -37,6 +37,10 @@ mac:
   entitlements: build-config/entitlements.mac.plist
   entitlementsInherit: build-config/entitlements.mac.plist
   minimumSystemVersion: "13.0"
+  # No secure timestamp: Apple's timestamp service timed out on single files of the ~thousands signed in the Python
+  # runtime, failing whole builds (2026-12-05, three times). A timestamp is only needed for notarisation (public
+  # distribution with a Developer ID); this build is signed for the owner's Mac. Remove this line before notarising.
+  timestamp: none
   # Signing: set CSC_NAME (Developer ID Application) or CSC_LINK/CSC_KEY_PASSWORD in the environment.
   # Notarisation: set APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER (or APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID).
   notarize: false
