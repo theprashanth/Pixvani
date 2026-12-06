@@ -15,6 +15,7 @@ const PIPELINE = [
   { key: 'fingerprints', label: 'Fingerprints' },
   { key: 'faces', label: 'Faces & people' },
   { key: 'quality', label: 'Quality metrics' },
+  { key: 'people', label: 'Recognise people' },
   { key: 'grouping', label: 'Face-aware groups' },
   { key: 'selection', label: 'Best photo selection' }
 ] as const

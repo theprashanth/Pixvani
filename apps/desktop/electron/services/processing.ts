@@ -16,7 +16,7 @@ import { groupCounts, loadDupItems, replaceAutoGroups } from '../../../../databa
 import { getPreferences } from '../../../../database/repositories/preferences'
 import { loadMomentItems, replaceMoments } from '../../../../database/repositories/moments'
 import { qualityBatch, saveQualityResults, type QualityResult } from '../../../../database/repositories/quality'
-import { loadClusterInput, saveFaceResults, writePersonClusters, type FaceResult } from '../../../../database/repositories/faces'
+import { identifyBatch, identifyPending, loadClusterInput, saveFaceResults, saveIdentifyResults, writePersonClusters, type FaceResult } from '../../../../database/repositories/faces'
 import { applyReferenceLabels } from '../../../../database/repositories/references'
 
 /** Minimal engine surface used here (lets tests substitute a fake). */
@@ -183,6 +183,7 @@ export class ProcessingManager extends EventEmitter {
       }
       if (cp.stage === 'quality') {
         await this.analyzeQuality(project, elapsed)
+        await this.identifyFaces(project, elapsed)
         cp = { stage: 'grouping', run: cp.run }
         updateJob(this.db, c.jobId, { stage: 'grouping', checkpoint: cp, elapsedMs: elapsed() })
       }
@@ -445,6 +446,44 @@ export class ProcessingManager extends EventEmitter {
   }
 
   /**
+   * Person recognition (ArcFace) for faces found before the model was installed: re-reads those photos and embeds the
+   * stored faces (nothing is detected again). New photos get their embeddings during face analysis. Skipped with a
+   * note when the model is not installed.
+   */
+  private async identifyFaces(project: Project, elapsed: () => number) {
+    const c = this.current!
+    const pending = identifyPending(this.db, project.id)
+    if (pending === 0) return
+    this.emitProgress({ stage: 'people', processed: 0, total: pending, failed: 0, ratePerSec: null, etaMs: null })
+    this.log(project.id, 'info', `Recognising people in ${pending.toLocaleString('en-IN')} photo(s)…`)
+    let processed = 0, failed = 0, lastId = 0
+    const t0 = Date.now()
+    for (;;) {
+      this.checkStop()
+      const batch = identifyBatch(this.db, project.id, lastId, 8)
+      if (batch.length === 0) break
+      lastId = batch[batch.length - 1].id
+      this.emitProgress({ currentFile: path.basename(batch[0].path) })
+      let res: { results: { id: number; ok: boolean; faces?: { id: number; arc: string }[]; error?: string; missing?: boolean; models_missing?: boolean }[] }
+      try {
+        res = await this.engine.request('identify_faces', { items: batch, workers: Math.min(3, this.workers) }, 300000) as typeof res
+      } catch (e) { throw new Error(`AI engine error: ${(e as Error).message}`) }
+      if (res.results.some((r) => r.models_missing)) {
+        this.log(project.id, 'warning', 'The person-recognition model is not installed, so people were matched by clustering only. Install AI models in Settings → AI Engine and process again.')
+        return
+      }
+      if (res.results.some((r) => r.missing)) await this.assertSourcesReachable(project)
+      failed += saveIdentifyResults(this.db, res.results, new Map(batch.map((b) => [b.id, b.faces.map((f) => f.id)]))).failed
+      for (const r of res.results.filter((x) => !x.ok).slice(0, 2)) this.log(project.id, 'warning', `Person recognition failed for photo #${r.id}: ${r.error}`)
+      processed += batch.length
+      const rate = processed / Math.max(0.001, (Date.now() - t0) / 1000)
+      updateJob(this.db, c.jobId, { processed, failed, elapsedMs: elapsed() })
+      this.emitProgress({ processed, failed, ratePerSec: rate, elapsedMs: elapsed(), etaMs: processed >= 24 ? ((pending - processed) / rate) * 1000 : null, currentImageId: batch[batch.length - 1].id, currentFile: null })
+    }
+    this.log(project.id, 'success', `Recognised people in ${processed.toLocaleString('en-IN')} photo(s)${failed ? ` (${failed} could not be read)` : ''}.`)
+  }
+
+  /**
    * Groups exact duplicates, visually identical copies and repeated shots, and rebuilds person clusters.
    * The CPU-heavy parts run in a worker thread; only DB reads/writes happen on the main thread.
    * User-edited groups are preserved.
@@ -456,8 +495,10 @@ export class ProcessingManager extends EventEmitter {
     const ci = loadClusterInput(this.db, projectId)
     const people = writePersonClusters(this.db, projectId, ci.rows, await this.runner.cluster(ci.input))
     if (people) this.log(projectId, 'info', `${people.toLocaleString('en-IN')} recurring (anonymous) people identified in this project.`)
-    const labelled = applyReferenceLabels(this.db, projectId)
+    const labelled = applyReferenceLabels(this.db, projectId) // also adds loose faces to named people
     if (labelled) this.log(projectId, 'info', `${labelled} ${labelled === 1 ? 'person' : 'people'} matched to your reference photos (bride, groom, family).`)
+    const attached = (this.db.prepare('SELECT COUNT(*) n FROM faces WHERE project_id = ? AND attached = 1').get(projectId) as { n: number }).n
+    if (attached) this.log(projectId, 'info', `${attached.toLocaleString('en-IN')} more face(s) recognised as people you named (turned or smaller faces).`)
     const items = loadDupItems(this.db, projectId)
     const groups = await this.runner.group(items, sensitivity)
     replaceAutoGroups(this.db, projectId, groups)

@@ -17,10 +17,14 @@ TEST_MODELS = os.environ.get("PIXVANI_TEST_MODELS", os.path.expanduser("~/.cache
 class RegistryTests(unittest.TestCase):
     def test_registry_is_complete_and_pinned(self):
         reg = models.registry()
-        self.assertEqual({m["id"] for m in reg}, {"yunet-face-detector", "sface-face-embedding", "dinov2-small", "mediapipe-face-landmarker"})
+        self.assertEqual({m["id"] for m in reg}, {"yunet-face-detector", "sface-face-embedding", "dinov2-small", "mediapipe-face-landmarker", "arcface-r50"})
         for m in reg:
             self.assertRegex(m["sha256"], r"^[0-9a-f]{64}$")
-            self.assertIn(m["license"], {"MIT", "Apache-2.0"})
+            # Permissive licences, except ArcFace: non-commercial, accepted because Pixvani is used personally (2026-12-06).
+            if m["id"] == "arcface-r50":
+                self.assertIn("non-commercial", m["license"])
+            else:
+                self.assertIn(m["license"], {"MIT", "Apache-2.0"})
             self.assertTrue(m["url"].startswith("https://"))
 
     def test_not_installed_without_verified_files(self):
@@ -89,3 +93,24 @@ class AnalyzeTests(unittest.TestCase):
         r = analyze.analyze_batch([{"id": 2, "path": "/nonexistent/x.jpg"}], 1)[0]
         self.assertFalse(r["ok"])
         self.assertTrue(r.get("missing"))
+
+
+
+class ArcFaceTests(unittest.TestCase):
+    def test_alignment_recovers_a_similarity_transform(self):
+        from pixvani_engine.faces.analyze import ARC_DST, _similarity
+
+        th, sc = 0.3, 1.7
+        R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        src = (ARC_DST - ARC_DST.mean(0)) @ R.T * sc + [400, 300]
+        M = _similarity(src, ARC_DST)
+        self.assertLess(float(np.abs(np.c_[src, np.ones(5)] @ M.T - ARC_DST).max()), 1e-6)
+
+    def test_identify_without_the_model_says_so(self):
+        from unittest import mock
+        from pixvani_engine.faces import analyze
+
+        with mock.patch.object(analyze, "_arc", None), mock.patch.object(analyze.models, "model_path", lambda _id: None):
+            out = analyze.identify_one({"id": 1, "path": "/nonexistent.jpg", "faces": []})
+        self.assertFalse(out["ok"])
+        self.assertTrue(out.get("models_missing"))

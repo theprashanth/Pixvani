@@ -1,6 +1,6 @@
 import type { Db } from '../connection'
 import { transaction } from '../connection'
-import { f32 } from './faces'
+import { attachToNamedPeople, f32 } from './faces'
 import { matchReferences, REF_MATCH } from '../../apps/desktop/electron/analysis/references'
 import { cosine } from '../../apps/desktop/electron/analysis/faces'
 import type { PersonLabel, ReferenceFace } from '../../shared/types'
@@ -40,14 +40,17 @@ export function removeReference(db: Db, id: number): { projectId: number; cropPa
 
 /**
  * Re-derives reference labels: clears every label that came from a reference, then labels each unlabelled cluster
- * that clearly matches a reference. Labels the user set in the People panel are never touched.
+ * that clearly matches a reference. Labels the user set in the People panel are never touched. Then loose faces are
+ * added to the named people (attachToNamedPeople).
  */
 export function applyReferenceLabels(db: Db, projectId: number): number {
   return transaction(db, () => {
     db.prepare("UPDATE person_clusters SET label = NULL, label_source = NULL WHERE project_id = ? AND label_source = 'reference'").run(projectId)
+    // Faces added by matching are re-derived below; they must not sway which reference a cluster matches.
+    db.prepare('UPDATE faces SET cluster_id = NULL, attached = 0 WHERE project_id = ? AND attached = 1').run(projectId)
     const refs = (db.prepare('SELECT label, embedding FROM reference_faces WHERE project_id = ?').all(projectId) as { label: PersonLabel; embedding: Uint8Array }[])
       .map((r) => ({ label: r.label, emb: f32(r.embedding) }))
-    if (!refs.length) return 0
+    if (!refs.length) { attachToNamedPeople(db, projectId); return 0 }
     const rows = db.prepare(`SELECT c.id, f.embedding FROM person_clusters c JOIN faces f ON f.cluster_id = c.id
       WHERE c.project_id = ? AND c.label IS NULL AND c.label_source IS NULL`).all(projectId) as { id: number; embedding: Uint8Array }[]
     const by = new Map<number, Float32Array[]>()
@@ -55,6 +58,7 @@ export function applyReferenceLabels(db: Db, projectId: number): number {
     const matches = matchReferences([...by].map(([id, embs]) => ({ id, embs })), refs)
     const set = db.prepare("UPDATE person_clusters SET label = ?, label_source = 'reference' WHERE id = ?")
     for (const [id, m] of matches) set.run(m.label, id)
+    attachToNamedPeople(db, projectId)
     return matches.size
   })
 }

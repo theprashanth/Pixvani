@@ -1,9 +1,9 @@
 import type { FaceBox, PersonCluster, PersonFace, PersonLabel } from '../../shared/types'
-import { clusterPeople, eyeRatio } from '../../apps/desktop/electron/analysis/faces'
+import { ATTACH_MIN_PX, attachToPeople, clusterPeople, eyeRatio } from '../../apps/desktop/electron/analysis/faces'
 import { transaction, type Db } from '../connection'
 import { faceStates, type QFace } from '../../apps/desktop/electron/analysis/quality'
 
-export interface EngineFace { bbox: number[]; landmarks: number[]; score: number; size_px: number; roll: number; yaw: number; embedding: string }
+export interface EngineFace { bbox: number[]; landmarks: number[]; score: number; size_px: number; roll: number; yaw: number; embedding: string; arc?: string }
 export interface FaceResult { id: number; ok: boolean; faces?: EngineFace[]; image_embedding?: string; error?: string; missing?: boolean; models_missing?: boolean }
 
 /** Copies a SQLite BLOB into an aligned Float32Array. */
@@ -17,7 +17,7 @@ export function f32(blob: Uint8Array): Float32Array {
 export function saveFaceResults(db: Db, projectId: number, results: FaceResult[]): { ok: number; failed: number } {
   let ok = 0, failed = 0
   const del = db.prepare('DELETE FROM faces WHERE image_id = ?')
-  const ins = db.prepare('INSERT INTO faces (image_id, project_id, x, y, w, h, confidence, size_px, roll, yaw, landmarks_json, embedding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const ins = db.prepare('INSERT INTO faces (image_id, project_id, x, y, w, h, confidence, size_px, roll, yaw, landmarks_json, embedding, arc_embedding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
   const done = db.prepare("UPDATE images SET face_status = 'done', quality_status = 'pending', face_count = ?, image_embedding = ? WHERE id = ? AND project_id = ?")
   const fail = db.prepare("UPDATE images SET face_status = 'failed' WHERE id = ? AND project_id = ?")
   transaction(db, () => {
@@ -25,7 +25,7 @@ export function saveFaceResults(db: Db, projectId: number, results: FaceResult[]
       if (!r.ok) { fail.run(r.id, projectId); failed++; continue }
       del.run(r.id)
       for (const f of r.faces ?? []) {
-        ins.run(r.id, projectId, f.bbox[0], f.bbox[1], f.bbox[2], f.bbox[3], f.score, f.size_px, f.roll, f.yaw, JSON.stringify(f.landmarks), Buffer.from(f.embedding, 'base64'))
+        ins.run(r.id, projectId, f.bbox[0], f.bbox[1], f.bbox[2], f.bbox[3], f.score, f.size_px, f.roll, f.yaw, JSON.stringify(f.landmarks), Buffer.from(f.embedding, 'base64'), f.arc ? Buffer.from(f.arc, 'base64') : null)
       }
       done.run(r.faces?.length ?? 0, r.image_embedding ? Buffer.from(r.image_embedding, 'base64') : null, r.id, projectId)
       ok++
@@ -90,7 +90,7 @@ export function coverFace(faces: CoverCandidate[], idx: number[]): number {
 /** Stores a clustering result. User labels survive by majority vote of the faces' previous clusters. */
 export function writePersonClusters(db: Db, projectId: number, faces: ClusterRow[], assignment: number[]): number {
   return transaction(db, () => {
-    db.prepare('UPDATE faces SET cluster_id = NULL WHERE project_id = ?').run(projectId)
+    db.prepare('UPDATE faces SET cluster_id = NULL, attached = 0 WHERE project_id = ?').run(projectId)
     db.prepare('DELETE FROM person_clusters WHERE project_id = ?').run(projectId)
     const byCluster = new Map<number, number[]>()
     assignment.forEach((k, i) => { if (k >= 0) (byCluster.get(k) ?? byCluster.set(k, []).get(k)!).push(i) })
@@ -110,6 +110,57 @@ export function writePersonClusters(db: Db, projectId: number, faces: ClusterRow
       n++
     }
     return n
+  })
+}
+
+/** Photos whose faces (big enough to recognise) still need an ArcFace embedding: id, path and the faces' landmarks. */
+export function identifyBatch(db: Db, projectId: number, afterId: number, limit: number): { id: number; path: string; faces: { id: number; landmarks: number[] }[] }[] {
+  const imgs = db.prepare(`SELECT DISTINCT i.id, i.abs_path path FROM images i JOIN faces f ON f.image_id = i.id
+    WHERE i.project_id = ? AND i.id > ? AND f.arc_embedding IS NULL AND f.size_px >= ? ORDER BY i.id LIMIT ?`).all(projectId, afterId, ATTACH_MIN_PX, limit) as { id: number; path: string }[]
+  const faces = db.prepare('SELECT id, landmarks_json lm FROM faces WHERE image_id = ? AND arc_embedding IS NULL AND size_px >= ?')
+  return imgs.map((i) => ({ ...i, faces: (faces.all(i.id, ATTACH_MIN_PX) as { id: number; lm: string }[]).map((f) => ({ id: f.id, landmarks: JSON.parse(f.lm) as number[] })) }))
+}
+
+export const identifyPending = (db: Db, projectId: number) =>
+  (db.prepare('SELECT COUNT(DISTINCT image_id) n FROM faces WHERE project_id = ? AND arc_embedding IS NULL AND size_px >= ?').get(projectId, ATTACH_MIN_PX) as { n: number }).n
+
+/** Stores ArcFace embeddings. A photo that failed (not a missing model) gets empty blobs, so it is not retried every run. */
+export function saveIdentifyResults(db: Db, results: { id: number; ok: boolean; faces?: { id: number; arc: string }[]; missing?: boolean }[], asked: Map<number, number[]>): { ok: number; failed: number } {
+  let ok = 0, failed = 0
+  const set = db.prepare('UPDATE faces SET arc_embedding = ? WHERE id = ?')
+  transaction(db, () => {
+    for (const r of results) {
+      if (r.ok) { for (const f of r.faces ?? []) set.run(Buffer.from(f.arc, 'base64'), f.id); ok++ }
+      else { failed++; if (!r.missing) for (const id of asked.get(r.id) ?? []) set.run(Buffer.alloc(0), id) }
+    }
+  })
+  return { ok, failed }
+}
+
+/**
+ * Adds loose faces (not in any cluster) to the people the user named, by ArcFace match (attachToPeople). Re-derived
+ * from scratch each time: after clustering, after reference labels and after the user names someone. Returns faces added.
+ */
+export function attachToNamedPeople(db: Db, projectId: number): number {
+  return transaction(db, () => {
+    db.prepare('UPDATE faces SET cluster_id = NULL, attached = 0 WHERE project_id = ? AND attached = 1').run(projectId)
+    const named = db.prepare(`SELECT c.id, c.label, f.arc_embedding e FROM person_clusters c JOIN faces f ON f.cluster_id = c.id
+      WHERE c.project_id = ? AND c.label IS NOT NULL AND length(f.arc_embedding) > 0`).all(projectId) as { id: number; label: string; e: Uint8Array }[]
+    const people = new Map<number, { clusterId: number; label: string; faceCount: number; embs: Float32Array[] }>()
+    for (const r of named) { const p = people.get(r.id) ?? people.set(r.id, { clusterId: r.id, label: r.label, faceCount: 0, embs: [] }).get(r.id)!; p.embs.push(f32(r.e)); p.faceCount++ }
+    let added = 0
+    if (people.size) {
+      const loose = (db.prepare(`SELECT id, image_id imageId, size_px sizePx, arc_embedding e FROM faces
+        WHERE project_id = ? AND cluster_id IS NULL AND size_px >= ? AND length(arc_embedding) > 0`).all(projectId, ATTACH_MIN_PX) as { id: number; imageId: number; sizePx: number; e: Uint8Array }[])
+        .map((f) => ({ id: f.id, imageId: f.imageId, sizePx: f.sizePx, emb: f32(f.e) }))
+      const present = new Map<number, Set<number>>()
+      for (const r of db.prepare('SELECT image_id i, cluster_id c FROM faces WHERE project_id = ? AND cluster_id IS NOT NULL').all(projectId) as { i: number; c: number }[])
+        (present.get(r.i) ?? present.set(r.i, new Set()).get(r.i)!).add(r.c)
+      const set = db.prepare('UPDATE faces SET cluster_id = ?, attached = 1 WHERE id = ?')
+      for (const [faceId, cid] of attachToPeople([...people.values()], loose, present)) { set.run(cid, faceId); added++ }
+    }
+    db.prepare('UPDATE person_clusters SET face_count = (SELECT COUNT(*) FROM faces f WHERE f.cluster_id = person_clusters.id) WHERE project_id = ?').run(projectId)
+    return added
   })
 }
 
@@ -163,6 +214,8 @@ export function facesOfPerson(db: Db, clusterId: number, limit: number): PersonF
 export function setPersonLabel(db: Db, clusterId: number, label: PersonLabel | null) {
   // 'user' even when cleared: the user's "nobody" is not overridden by a reference match.
   db.prepare("UPDATE person_clusters SET label = ?, label_source = 'user' WHERE id = ?").run(label, clusterId)
+  const p = db.prepare('SELECT project_id p FROM person_clusters WHERE id = ?').get(clusterId) as { p: number } | undefined
+  if (p) attachToNamedPeople(db, p.p)
 }
 
 export function faceStats(db: Db, projectId: number) {

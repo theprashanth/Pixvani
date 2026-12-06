@@ -1,6 +1,8 @@
 # Licence review (Phase 10, 2026-12-04)
 
-Pixvani is a closed-source commercial app. Everything it ships must allow commercial use and redistribution, and
+**2026-12-06: Pixvani is now used personally, not sold.** Non-commercial model licences are accepted (see ArcFace below); revisit this table before any commercial release.
+
+Originally: Pixvani is a closed-source commercial app. Everything it ships must allow commercial use and redistribution, and
 nothing may be GPL. LGPL libraries are allowed only as separate dynamic libraries that a user can replace; the app
 ships their licence texts and source offers.
 
@@ -23,6 +25,7 @@ ships their licence texts and source offers.
 | python-dateutil, pyparsing, packaging, cffi, pycparser, contourpy, cycler, kiwisolver, fonttools, tzdata | BSD / MIT / Apache-2.0 | yes | Transitive dependencies of matplotlib and mediapipe. |
 | Python runtime | PSF-2.0 | yes | |
 | Models: YuNet (MIT), SFace (Apache-2.0), DINOv2-small (Apache-2.0), MediaPipe Face Landmarker (Apache-2.0) | — | downloaded on first run | SHA-256-pinned in `engine/models.json`. |
+| Model: ArcFace R50 (InsightFace buffalo_l `w600k_r50`) | **Non-commercial research only** | downloaded on first run | Accepted because Pixvani is used personally (user, 2026-12-06). Must be removed or relicensed before any commercial release. |
 
 Dev-only tools (vite, electron-vite, vitest, typescript, tailwind compiler, @types) are not shipped. The CSS that
 Tailwind generates is our own.

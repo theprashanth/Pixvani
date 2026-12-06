@@ -51,6 +51,17 @@ def handle(msg: dict) -> tuple[str, bool]:
         from pixvani_engine.faces.analyze import analyze_batch
 
         return ok(msg["id"], typ, {"results": analyze_batch(items, int(msg["payload"].get("workers", 3)))}), False
+    if typ == "identify_faces":
+        items = msg["payload"].get("items")
+        if not isinstance(items, list) or len(items) > 64 or not all(
+            isinstance(i, dict) and isinstance(i.get("id"), int) and isinstance(i.get("path"), str)
+            and all(isinstance(f, dict) and isinstance(f.get("id"), int) and isinstance(f.get("landmarks"), list) and len(f["landmarks"]) == 10 for f in i.get("faces", []))
+            for i in items
+        ):
+            return err(msg["id"], typ, "payload.items must be ≤64 of {id:int, path:str, faces:[{id:int, landmarks:[10 numbers]}]}"), False
+        from pixvani_engine.faces.analyze import identify_batch
+
+        return ok(msg["id"], typ, {"results": identify_batch(items, int(msg["payload"].get("workers", 3)))}), False
     if typ == "render_raw":
         p = msg["payload"]
         if not isinstance(p.get("path"), str) or not isinstance(p.get("out"), str):

@@ -154,7 +154,8 @@ export interface AppInfo {
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
-export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'quality' | 'grouping' | 'done'
+/** 'people' (recognising people in already-found faces) is shown as a step but is not a checkpoint: it resumes by itself. */
+export type ProcessingStage = 'checking' | 'discovery' | 'metadata' | 'fingerprints' | 'faces' | 'quality' | 'people' | 'grouping' | 'done'
 
 export interface ProcessingProgress {
   projectId: number

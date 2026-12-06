@@ -32,9 +32,15 @@ REF_SECOND_FACE = 0.7  # reference photos: refuse when a second face is at least
 REF_GROUP_MIN_PX = 40  # group reference photos (family): a face is used when its short side is at least this many px ...
 REF_GROUP_REL = 0.4  # ... and at least this size relative to the largest face (skips blurred faces in the background)
 
+ARC_MIN_PX = 30  # faces smaller than this get no ArcFace embedding (too small to recognise reliably)
+# ArcFace's 5-point template for a 112 px crop (InsightFace face_align.arcface_dst).
+ARC_DST = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]], dtype=np.float64)
+
 _local = threading.local()
 _dino_lock = threading.Lock()
 _dino: Any = None
+_arc_lock = threading.Lock()
+_arc: Any = None
 
 
 class ModelsMissing(RuntimeError):
@@ -66,6 +72,46 @@ def _dino_session() -> Any:
             opts.intra_op_num_threads = 2
             _dino = ort.InferenceSession(_paths()[2], sess_options=opts, providers=["CPUExecutionProvider"])
     return _dino
+
+
+def _arc_session() -> Any:
+    """ArcFace R50 (person recognition), optional: None when the model is not installed."""
+    global _arc
+    with _arc_lock:
+        if _arc is None:
+            p = models.model_path("arcface-r50")
+            if not p:
+                return None
+            import onnxruntime as ort  # type: ignore
+
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = 2
+            _arc = ort.InferenceSession(p, sess_options=opts, providers=["CPUExecutionProvider"])
+    return _arc
+
+
+def _similarity(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
+    """Least-squares similarity transform (Umeyama) mapping src points onto dst, as a 2x3 matrix."""
+    mu_s, mu_d = src.mean(0), dst.mean(0)
+    s, d = src - mu_s, dst - mu_d
+    U, S, Vt = np.linalg.svd(d.T @ s / len(src))
+    D = np.diag([1.0, 1.0 if np.linalg.det(U) * np.linalg.det(Vt) >= 0 else -1.0])
+    R = U @ D @ Vt
+    scale = float(np.trace(np.diag(S) @ D) / s.var(0).sum())
+    return np.hstack([scale * R, (mu_d - scale * R @ mu_s)[:, None]])
+
+
+def arc_embeddings(im: np.ndarray, landmarks_px: list[np.ndarray]) -> list[np.ndarray] | None:
+    """ArcFace embeddings (512-D, L2-normalised) of faces given by their 5 landmarks in `im` pixels; None without the model."""
+    sess = _arc_session()
+    if sess is None:
+        return None
+    if not landmarks_px:
+        return []
+    crops = [cv2.warpAffine(im, _similarity(np.asarray(k, np.float64).reshape(5, 2), ARC_DST), (112, 112), borderValue=0.0) for k in landmarks_px]
+    x = ((np.stack(crops)[:, :, :, ::-1].astype(np.float32) - 127.5) / 127.5).transpose(0, 3, 1, 2)
+    feats = sess.run(None, {sess.get_inputs()[0].name: np.ascontiguousarray(x)})[0]
+    return [f / (np.linalg.norm(f) + 1e-9) for f in feats]
 
 
 def load_oriented(path: str, max_side: int = ANALYSIS_SIDE) -> np.ndarray:
@@ -154,7 +200,11 @@ def analyze_one(item: dict[str, Any]) -> dict[str, Any]:
         im = load_oriented(item["path"])
         h, w = im.shape[:2]
         faces = []
-        for r in detect(det, im):
+        rows = detect(det, im)
+        big = [i for i, r in enumerate(rows) if min(r[2], r[3]) >= ARC_MIN_PX]
+        arc = arc_embeddings(im, [rows[i][4:14] for i in big])
+        arc_of = dict(zip(big, arc)) if arc is not None else {}
+        for i, r in enumerate(rows):
             feat = rec.feature(rec.alignCrop(im, r)).ravel()
             feat = feat / (np.linalg.norm(feat) + 1e-9)
             roll, yaw = _pose(r)
@@ -165,8 +215,33 @@ def analyze_one(item: dict[str, Any]) -> dict[str, Any]:
                 "size_px": round(float(min(r[2], r[3])), 1),
                 "roll": roll, "yaw": yaw,
                 "embedding": b64(feat),
+                **({"arc": b64(arc_of[i])} if i in arc_of else {}),
             })
         out.update({"ok": True, "width": w, "height": h, "faces": faces, "image_embedding": b64(image_embedding(im))})
+    except ModelsMissing as exc:
+        out["error"] = str(exc)
+        out["models_missing"] = True
+    except FileNotFoundError as exc:
+        out["error"] = f"file not found: {exc.filename}"
+        out["missing"] = True
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = (str(exc) or exc.__class__.__name__)[:300]
+    return out
+
+
+def identify_one(item: dict[str, Any]) -> dict[str, Any]:
+    """ArcFace embeddings for faces already found (photos analysed before the model was installed), from their stored
+    landmarks (normalised to the oriented image). Reads the original only."""
+    out: dict[str, Any] = {"id": item["id"], "ok": False}
+    try:
+        if _arc_session() is None:
+            raise ModelsMissing("the person-recognition model is not installed")
+        im = load_oriented(item["path"])
+        h, w = im.shape[:2]
+        faces = item.get("faces", [])
+        lms = [np.array([v * (w if j % 2 == 0 else h) for j, v in enumerate(f["landmarks"])], np.float32) for f in faces]
+        embs = arc_embeddings(im, lms) or []
+        out.update({"ok": True, "faces": [{"id": f["id"], "arc": b64(e)} for f, e in zip(faces, embs)]})
     except ModelsMissing as exc:
         out["error"] = str(exc)
         out["models_missing"] = True
@@ -188,6 +263,15 @@ def analyze_batch(items: list[dict[str, Any]], workers: int = 3) -> list[dict[st
         _pool = ThreadPoolExecutor(max_workers=workers)
     cv2.setNumThreads(2)
     return list(_pool.map(analyze_one, items))
+
+
+def identify_batch(items: list[dict[str, Any]], workers: int = 3) -> list[dict[str, Any]]:
+    global _pool
+    workers = max(1, min(workers, 6))
+    if _pool is None or _pool._max_workers != workers:  # noqa: SLF001
+        _pool = ThreadPoolExecutor(max_workers=workers)
+    cv2.setNumThreads(2)
+    return list(_pool.map(identify_one, items))
 
 
 def _ref_crop(im: np.ndarray, r: np.ndarray, crop_out: str, crop_side: int) -> None:
