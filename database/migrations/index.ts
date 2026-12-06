@@ -16,6 +16,7 @@ import m015 from './015_camera_clocks.sql?raw'
 import m016 from './016_restore_confirmed_keeps.sql?raw'
 import m017 from './017_suggestions.sql?raw'
 import m018 from './018_person_recognition.sql?raw'
+import m019 from './019_faces_cluster_index.sql?raw'
 
 export interface Migration { version: number; name: string; sql: string }
 
@@ -38,5 +39,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 15, name: 'camera_clocks', sql: m015 },
   { version: 16, name: 'restore_confirmed_keeps', sql: m016 },
   { version: 17, name: 'suggestions', sql: m017 },
-  { version: 18, name: 'person_recognition', sql: m018 }
+  { version: 18, name: 'person_recognition', sql: m018 },
+  { version: 19, name: 'faces_cluster_index', sql: m019 }
 ]

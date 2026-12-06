@@ -84,9 +84,9 @@ export function Selections() {
   const [moments, setMoments] = useState<Moment[]>([])
   /** "Keep this too" suggestions (learned from the user's choices); null while loading. */
   const [sugg, setSugg] = useState<{ items: KeepSuggestion[]; examples: number } | null>(null)
-  /** While answering suggestions the list is not recomputed (each answer retrains it, so shots near the line would
-   * come and go under the user's hand); it is when the page is next loaded. */
-  const holdSugg = useRef(false)
+  /** Suggestions are recomputed (~0.7 s on the main process: they learn from every project) only when the page opens,
+   * the project or the view changes. Not after each keep / leave out, which froze the app on every key press; nor while
+   * answering them (each answer retrains, so shots near the line would come and go under the user's hand). */
   const loadSuggestions = () => { if (projectId) void call(api().selection.suggestions(projectId)).then(setSugg).catch(() => undefined) }
   /** Bumped when a camera clock changes: the photo grid reloads in the new order. */
   const [clockRev, setClockRev] = useState(0)
@@ -98,8 +98,6 @@ export function Selections() {
   const load = useCallback(async (append = false) => {
     if (!projectId) return
     const px = api()
-    if (!append && !holdSugg.current) void call(px.selection.suggestions(projectId)).then(setSugg).catch(() => undefined)
-    holdSugg.current = false
     if (filter === 'suggested') {
       setSummary(await call(px.groups.summary(projectId))); setGroups([]); setMore(false)
       void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)
@@ -135,6 +133,7 @@ export function Selections() {
   }, [projectId, filter, groups, moments])
 
   useEffect(() => { void load(false).catch((e) => toast('error', e.message)) }, [projectId, filter]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadSuggestions() }, [projectId, filter]) // eslint-disable-line react-hooks/exhaustive-deps
   // Open on "To check" only when something needs a look; otherwise on the first category with groups.
   const [autoPicked, setAutoPicked] = useState(false)
   useEffect(() => {
@@ -191,7 +190,6 @@ export function Selections() {
     if (!items.length) return
     const ids = new Set(items.map((x) => x.imageId))
     setSugg((s) => (s ? { ...s, items: s.items.filter((x) => !ids.has(x.imageId)) } : s))
-    holdSugg.current = true
     const n = items.length
     void apply(a === 'keep' ? (n === 1 ? `${items[0].filename} kept` : `${n} suggested shots kept`) : `${items[0].filename}: not suggested again`,
       async () => { await call(px.selection.answerSuggestions(items.map((x) => ({ imageId: x.imageId, answer: a })), bulk)); return true as const },
