@@ -167,7 +167,7 @@ describe('selection repository (migration 009)', () => {
     const grp = (members: number[], label: 'medium' | 'high') => ({ kind: 'similar' as const, representativeId: members[0], members: members.map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.5, label, needsReview: label !== 'high', metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: members.length } })
     replaceAutoGroups(db, p.id, [grp(ids.slice(0, 3), 'medium'), grp(ids.slice(3), 'high')])
     // The old "Looks right": the user left IMG_2 out, then the groups were locked without saving the other shots.
-    setOverride(db, ids[1], 'reject')
+    db.prepare("INSERT INTO selection_overrides (image_id, project_id, decision) VALUES (?, ?, 'reject')").run(ids[1], p.id) // schema before 017
     db.exec('UPDATE similarity_groups SET manual = 1, needs_review = 0')
     expect(ids.map((id) => computeSelection(db, p.id).get(id)!.decision)).toEqual(['keep', 'reject', 'reject', 'keep', 'reject', 'reject'])
     migrate(db)

@@ -228,6 +228,14 @@ export interface DuplicateGroup {
   members: { imageId: number; filename: string; relPath: string; sizeBytes: number; width: number | null; height: number | null; captureTime: string | null; hasThumb: boolean; phashDistance: number | null; exactOf: number | null; faceCount: number | null; quality?: QualityScore | null; selection?: SelectionDecision | null; rating?: number; color?: ColorLabel | null }[]
 }
 
+/** A shot the user would probably keep too (learned from their choices); they confirm or decline it. */
+export interface KeepSuggestion {
+  imageId: number; filename: string; hasThumb: boolean; groupId: number; size: number
+  /** Points behind the group's best shot, and the chance (0–1) the user keeps it. */
+  gap: number; chance: number
+  bestId: number; bestFilename: string; reason: string
+}
+
 /** Phase 6. 'reject' = not selected (nothing is ever deleted). auto = computed from groups and scores; false = the user's own choice. */
 export interface SelectionDecision { decision: 'keep' | 'reject' | 'undecided'; reason: string; review: boolean; auto: boolean; groupId: number | null }
 /** review: photos worth a check (a RAW + JPEG pair counts once); groupsToCheck: groups in the "To check" queue. */

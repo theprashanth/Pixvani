@@ -1,7 +1,7 @@
-import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, Grid3x3, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, TriangleAlert, Undo2, Users, X } from 'lucide-react'
+import { Ban, Check, ChevronLeft, ChevronRight, Clock, Columns2, Grid3x3, EyeOff, Star, Combine, Copy, Crown, Eye, ImageIcon, Layers, Lock, RefreshCw, RotateCcw, ScanFace, Scissors, Sparkles, SquareCheckBig, WandSparkles, TriangleAlert, Undo2, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SELECTION_MODES } from '@shared/constants'
-import type { SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonFace, PersonLabel, PhotoMark, SimilaritySensitivity } from '@shared/types'
+import type { KeepSuggestion, SelectionDecision, SelectionMode, SelectionSummary, DuplicateGroup, DuplicateSummary, FaceBox, FaceSummary, GroupKind, Moment, QualityScore, PersonCluster, PersonFace, PersonLabel, PhotoMark, SimilaritySensitivity } from '@shared/types'
 import { Header } from '../components/Header'
 import { WhoIsWho } from '../components/WhoIsWho'
 import { ReviewGrid } from '../components/ReviewGrid'
@@ -9,13 +9,14 @@ import { FaceAvatar, FacesGrid, ShotDiffPanel } from '../components/ShotCompare'
 import { FIT, ZoomImage, type ZoomView } from '../components/ZoomImage'
 import { ColorDot, markForKey, Stars } from '../components/Marks'
 import { CameraClocks } from '../components/CameraClocks'
+import { SuggestedKeeps } from '../components/SuggestedKeeps'
 import { Button, Card, ConfirmDialog, EmptyState, Modal } from '../components/ui'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount } from '../lib/format'
 import { isRunning, photoSources, thumbUrl } from '../lib/progress'
 
-type Filter = GroupKind | 'review' | 'dismissed' | 'moments' | 'photos'
+type Filter = GroupKind | 'review' | 'dismissed' | 'moments' | 'photos' | 'suggested'
 const KIND_LABEL: Record<GroupKind, string> = { exact: 'Exact duplicates', identical: 'Visually identical', similar: 'Similar shots' }
 const KIND_HELP: Record<GroupKind, string> = {
   exact: 'Byte-for-byte identical files (same SHA-256). One copy is kept.',
@@ -81,6 +82,12 @@ export function Selections() {
   const [mergeSel, setMergeSel] = useState<number[]>([])
   const [clearFaces, setClearFaces] = useState(false)
   const [moments, setMoments] = useState<Moment[]>([])
+  /** "Keep this too" suggestions (learned from the user's choices); null while loading. */
+  const [sugg, setSugg] = useState<{ items: KeepSuggestion[]; examples: number } | null>(null)
+  /** While answering suggestions the list is not recomputed (each answer retrains it, so shots near the line would
+   * come and go under the user's hand); it is when the page is next loaded. */
+  const holdSugg = useRef(false)
+  const loadSuggestions = () => { if (projectId) void call(api().selection.suggestions(projectId)).then(setSugg).catch(() => undefined) }
   /** Bumped when a camera clock changes: the photo grid reloads in the new order. */
   const [clockRev, setClockRev] = useState(0)
   const [sel, setSel] = useState<SelectionSummary | null>(null)
@@ -91,6 +98,13 @@ export function Selections() {
   const load = useCallback(async (append = false) => {
     if (!projectId) return
     const px = api()
+    if (!append && !holdSugg.current) void call(px.selection.suggestions(projectId)).then(setSugg).catch(() => undefined)
+    holdSugg.current = false
+    if (filter === 'suggested') {
+      setSummary(await call(px.groups.summary(projectId))); setGroups([]); setMore(false)
+      void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)
+      return
+    }
     if (filter === 'photos') {
       setSummary(await call(px.groups.summary(projectId))); setGroups([]); setMore(false)
       void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)
@@ -172,6 +186,17 @@ export function Selections() {
     setGroups((gs) => gs.map((g) => (g.members.some((x) => x.imageId === m.imageId) ? { ...g, members: g.members.map((x) => (x.imageId === m.imageId ? { ...x, ...mk } : x)) } : g)))
     void call(px.selection.setMark(m.imageId, mk)).catch((e) => toast('error', (e as Error).message))
   }
+  /** Answers to suggestions: shown at once, saved, and undoable (Undo takes the answers back). */
+  const answer = (items: KeepSuggestion[], a: 'keep' | 'no', bulk = false) => {
+    if (!items.length) return
+    const ids = new Set(items.map((x) => x.imageId))
+    setSugg((s) => (s ? { ...s, items: s.items.filter((x) => !ids.has(x.imageId)) } : s))
+    holdSugg.current = true
+    const n = items.length
+    void apply(a === 'keep' ? (n === 1 ? `${items[0].filename} kept` : `${n} suggested shots kept`) : `${items[0].filename}: not suggested again`,
+      async () => { await call(px.selection.answerSuggestions(items.map((x) => ({ imageId: x.imageId, answer: a })), bulk)); return true as const },
+      async () => { await call(px.selection.answerSuggestions(items.map((x) => ({ imageId: x.imageId, answer: null })))); loadSuggestions(); return true as const })
+  }
   /** "Keep all": every shot of the group is kept as the user's choice; undo puts the earlier choices back. */
   const keepAll = (g: DuplicateGroup) => {
     const prev = g.members.map((m) => ({ imageId: m.imageId, decision: m.selection && !m.selection.auto ? (m.selection.decision as 'keep' | 'reject') : null }))
@@ -215,6 +240,7 @@ export function Selections() {
   const counts: { key: Filter; label: string; icon: ReactNode; n: number | undefined; sub?: string }[] = [
     { key: 'photos', label: 'All photos', icon: <ImageIcon />, n: sel?.total, sub: 'Review & cull with the keyboard' },
     { key: 'review', label: 'To check', icon: <TriangleAlert />, n: sel?.groupsToCheck, sub: 'Uncertain grouping or unreadable eyes' },
+    { key: 'suggested', label: 'Suggested keeps', icon: <WandSparkles />, n: sugg?.items.length, sub: 'Learned from your choices' },
     { key: 'exact', label: 'Exact duplicates', icon: <Copy />, n: summary?.exact.groups, sub: summary ? `${formatCount(summary.exact.photos)} photos` : undefined },
     { key: 'identical', label: 'Visually identical', icon: <Layers />, n: summary?.identical.groups, sub: summary ? `${formatCount(summary.identical.photos)} photos` : undefined },
     { key: 'similar', label: 'Similar shots', icon: <Sparkles />, n: summary?.similar.groups, sub: summary ? `${formatCount(summary.similar.photos)} photos` : undefined },
@@ -258,7 +284,7 @@ export function Selections() {
           </Card>
           <Card className="p-2">
             {/* Duplicate kinds with nothing in them (a straight camera import has no copies) are not listed. */}
-            {counts.filter((c) => !(c.n === 0 && (c.key === 'exact' || c.key === 'identical') && filter !== c.key)).map((c) => (
+            {counts.filter((c) => !(c.n === 0 && (c.key === 'exact' || c.key === 'identical' || c.key === 'suggested') && filter !== c.key)).map((c) => (
               <button key={c.key} onClick={() => setFilter(c.key)} className={cx('w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left', filter === c.key ? 'bg-primary-soft text-primary' : 'hover:bg-bg')}>
                 <span className="[&>svg]:size-4">{c.icon}</span>
                 <span className="flex-1"><span className="block text-[13px] font-medium">{c.label}</span>{c.sub && <span className="block text-[11px] text-muted">{c.sub}</span>}</span>
@@ -316,7 +342,7 @@ export function Selections() {
         {/* Centre */}
         <div className="flex flex-col gap-4 min-w-0">
           {locked && <Card className="p-3 text-[13px] text-warning flex gap-2"><TriangleAlert className="size-4" />This project is processing. Editing is available when it finishes.</Card>}
-          {sel && !locked && <NextStep sel={sel} onCheck={() => setFilter('review')} onExport={() => navigate('reports', { projectId })} />}
+          {sel && !locked && <NextStep sel={sel} suggested={sugg?.items.length ?? 0} onSuggested={() => setFilter('suggested')} onCheck={() => setFilter('review')} onExport={() => navigate('reports', { projectId })} />}
           {lastAction && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px]">
               <Check className="size-4 text-success" /><span className="flex-1">{lastAction.label}</span>
@@ -325,7 +351,7 @@ export function Selections() {
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
           {filter === 'review' && sel?.groupsToCheck !== 0 && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain (every shot is kept until you choose), or the eyes in the pick could not be read. Close calls are not listed: shots within a point of each other are equally good. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens. To keep several, press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">P</kbd> on each first; Enter never leaves out a shot you kept.</p>}
-          {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
+          {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && filter !== 'suggested' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
               <Combine className="size-4 text-primary" /><span className="flex-1">{mergeSel.length} group(s) selected</span>
@@ -333,7 +359,9 @@ export function Selections() {
               <Button size="sm" disabled={mergeSel.length < 2 || locked || busy} onClick={() => { const ids = mergeSel; setMergeSel([]); void apply('Groups merged', async () => { await call(px.groups.merge(ids)); return true as const }) }}>Merge into one group</Button>
             </Card>
           )}
-          {filter === 'photos' ? <ReviewGrid key={`${projectId}:${clockRev}`} projectId={projectId} locked={locked}
+          {filter === 'suggested' ? <SuggestedKeeps projectId={projectId} items={sugg?.items ?? null} examples={sugg?.examples ?? 0} locked={locked || busy}
+              onAnswer={(sg, a) => answer([sg], a)} onKeepAll={() => answer(sugg?.items ?? [], 'keep', true)} />
+          : filter === 'photos' ? <ReviewGrid key={`${projectId}:${clockRev}`} projectId={projectId} locked={locked}
             people={shownPeople.some((p) => p.id === photoPerson) || photoPerson == null ? shownPeople : [...shownPeople, ...people.filter((p) => p.id === photoPerson)]}
             person={photoPerson} onPerson={setPhotoPerson} renderAvatar={(p, size) => <PersonAvatar projectId={projectId} p={p} size={size} />} onChanged={() => void call(px.selection.summary(projectId)).then(setSel).catch(() => undefined)} />
           : filter === 'moments' ? (moments.length === 0 ? <Card className="p-6"><EmptyState icon={<Clock />} title="No moments yet" body="Moments appear after grouping runs on photos with capture times." /></Card>
@@ -522,7 +550,7 @@ function FaceFrame({ projectId, m, faces, className }: { projectId: number; m: D
  * What to do now: check the groups Pixvani is unsure about, then copy the kept photos (Exports). Always on top of
  * Selections, so the way forward is never a guess.
  */
-function NextStep({ sel, onCheck, onExport }: { sel: SelectionSummary; onCheck: () => void; onExport: () => void }) {
+function NextStep({ sel, suggested, onSuggested, onCheck, onExport }: { sel: SelectionSummary; suggested: number; onSuggested: () => void; onCheck: () => void; onExport: () => void }) {
   const left = sel.groupsToCheck
   return (
     <Card className={cx('px-4 py-3 flex items-center gap-3 text-[13px]', !left && 'border-primary/40 bg-primary/5')} data-testid="next-step">
@@ -536,7 +564,7 @@ function NextStep({ sel, onCheck, onExport }: { sel: SelectionSummary; onCheck: 
         ) : (
           <>
             <div className="font-semibold">All groups checked · {formatCount(sel.keep)} photos kept, {formatCount(sel.reject)} left out</div>
-            <div className="text-[12px] text-fg-2">Step 2 of 2: copy the kept photos to your destination folder. Originals stay where they are; nothing is deleted. You can still change any choice in All photos first.</div>
+            <div className="text-[12px] text-fg-2">Step 2 of 2: copy the kept photos to your destination folder. Originals stay where they are; nothing is deleted. You can still change any choice in All photos first.{suggested > 0 && ` Before you do: ${formatCount(suggested)} left-out shot${suggested === 1 ? ' looks' : 's look'} like ones you usually keep (Suggested keeps).`}</div>
           </>
         )}
       </div>
@@ -545,7 +573,7 @@ function NextStep({ sel, onCheck, onExport }: { sel: SelectionSummary; onCheck: 
           <Button size="sm" onClick={onCheck}>Check them</Button>
           <Button size="sm" variant="ghost" onClick={onExport}>Skip to export</Button>
         </>
-      ) : <Button size="sm" icon={<ChevronRight className="size-4" />} onClick={onExport}>Export {formatCount(sel.keep)} photos</Button>}
+      ) : <>{suggested > 0 && <Button size="sm" variant="secondary" onClick={onSuggested}>See {formatCount(suggested)} suggested</Button>}<Button size="sm" icon={<ChevronRight className="size-4" />} onClick={onExport}>Export {formatCount(sel.keep)} photos</Button></>}
     </Card>
   )
 }

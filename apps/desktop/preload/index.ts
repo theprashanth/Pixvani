@@ -91,7 +91,9 @@ const api: PixvaniApi = {
     reset: (id) => invoke(IPC.selReset, id),
     photos: (id) => invoke(IPC.selPhotos, id),
     setFavourite: (img, on) => invoke(IPC.selFavourite, img, on),
-    setMark: (img, mark) => invoke(IPC.selMark, img, mark)
+    setMark: (img, mark) => invoke(IPC.selMark, img, mark),
+    suggestions: (id) => invoke(IPC.selSuggestions, id),
+    answerSuggestions: (items, bulk) => invoke(IPC.selAnswer, items, bulk)
   },
   exports: {
     plan: (id, pairs) => invoke(IPC.exportPlan, id, pairs),

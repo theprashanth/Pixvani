@@ -27,6 +27,7 @@ import { listCameras, setCameraOffset } from '../../../../database/repositories/
 import { clearFacialData, faceStats, facesForImages, facesOfPerson, listPeople, setPersonLabel } from '../../../../database/repositories/faces'
 import type { ModelManager } from '../services/models'
 import { listMoments, momentCount } from '../../../../database/repositories/moments'
+import { answerSuggestions, listSuggestions } from '../../../../database/repositories/suggestions'
 import { clearOverrides, listGroupsToCheck, listReviewPhotos, setFavourite, setMark, selectionSummary, setOverride, setOverrides, setProjectMode } from '../../../../database/repositories/selection'
 import { addReference, applyReferenceLabels, conflictingReference, listReferences, removeReference } from '../../../../database/repositories/references'
 import { readdir, stat as fsStat } from 'node:fs/promises'
@@ -361,6 +362,11 @@ export function registerHandlers(ctx: HandlerContext) {
   handle(IPC.selMark, (img: unknown, mark: unknown) => setMark(db, v.id.parse(img),
     z.object({ rating: z.number().int().min(0).max(5).optional(), color: z.enum(['red', 'yellow', 'green', 'blue', 'purple']).nullable().optional() }).strict().parse(mark)))
   handle(IPC.selReset, (id: unknown) => ({ cleared: clearOverrides(db, v.id.parse(id)) }))
+  handle(IPC.selSuggestions, (id: unknown) => listSuggestions(db, v.id.parse(id)))
+  handle(IPC.selAnswer, (items: unknown, bulk: unknown) => {
+    answerSuggestions(db, z.array(z.object({ imageId: v.id, answer: z.enum(['keep', 'no']).nullable() }).strict()).max(5000).parse(items), z.boolean().optional().parse(bulk))
+    return true as const
+  })
 
   // Reference photos: the user shows who the bride, groom and family are. Only paths chosen in Pixvani's own
   // picker are accepted; the photos are only read, and a small face crop is kept for display.

@@ -18,6 +18,8 @@ export function setOverride(db: Db, imageId: number, decision: Override | null):
   if (!r) throw new Error('Photo not found')
   if (decision) db.prepare('INSERT INTO selection_overrides (image_id, project_id, decision) VALUES (?, ?, ?) ON CONFLICT(image_id) DO UPDATE SET decision = excluded.decision').run(imageId, r.p, decision)
   else db.prepare('DELETE FROM selection_overrides WHERE image_id = ?').run(imageId)
+  // A direct choice is the user's own, no longer an answer to a suggestion (answerSuggestions writes it again).
+  db.prepare('DELETE FROM suggestion_answers WHERE image_id = ?').run(imageId)
   return r.p
 }
 
@@ -38,6 +40,7 @@ export function listGroupsToCheck(db: Db, projectId: number, offset: number, lim
 }
 
 export function clearOverrides(db: Db, projectId: number): number {
+  db.prepare('DELETE FROM suggestion_answers WHERE project_id = ?').run(projectId)
   return Number(db.prepare('DELETE FROM selection_overrides WHERE project_id = ?').run(projectId).changes)
 }
 

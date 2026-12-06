@@ -2,7 +2,7 @@ import type {
   CacheInfo, DuplicateGroup, DuplicateSummary, GroupKind, ImageSummary, JobEvent, ProcessingProgress, ProjectScanSummary,
   AppInfo, AppNotification, AppPreferences, CreateProjectInput, DashboardStats, DestinationValidation,
   EngineStatus, FolderScanSummary, Project, Result, StorageVolume,
-  CameraClock, FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, RawPairs, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
+  CameraClock, FaceBox, FaceSummary, Moment, ModelInfo, ModelInstallProgress, PersonCluster, PersonFace, PersonLabel, PhotoMark, ReferenceAddResult, ReferenceFace, ReviewPhoto, ExportOptions, ExportPlan, RawPairs, KeepSuggestion, ExportProgress, ExportRecord, SelectionMode, SelectionSummary
 } from '../types'
 
 /**
@@ -119,6 +119,10 @@ export interface PixvaniApi {
     setFavourite(imageId: number, on: boolean): Promise<Result<true>>
     /** Star rating (0–5) and/or colour label; a field left out is kept. */
     setMark(imageId: number, mark: Partial<PhotoMark>): Promise<Result<PhotoMark>>
+    /** Shots the user would probably keep too (learned from their choices), most likely first; examples = choices learned from. */
+    suggestions(projectId: number): Promise<Result<{ items: KeepSuggestion[]; examples: number }>>
+    /** keep / no answers a suggestion (as the user's keep / leave-out choice); null takes it back. bulk ("Keep all"): not learned from. */
+    answerSuggestions(items: { imageId: number; answer: 'keep' | 'no' | null }[], bulk?: boolean): Promise<Result<true>>
   }
   exports: {
     /** What an export would copy now, where, and any problems (space, permissions). */
@@ -212,6 +216,8 @@ export const IPC = {
   selPhotos: 'selection:photos',
   selFavourite: 'selection:favourite',
   selMark: 'selection:mark',
+  selSuggestions: 'selection:suggestions',
+  selAnswer: 'selection:answerSuggestions',
   exportPlan: 'export:plan',
   exportStart: 'export:start',
   exportPause: 'export:pause',
