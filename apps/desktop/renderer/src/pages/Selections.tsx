@@ -183,12 +183,15 @@ export function Selections() {
       },
       async () => { await call(px.selection.setMany(prev)); return (await call(px.groups.get(g.id))) ?? (true as const) })
   }
-  /** Enter in the viewer: keep this shot, leave out the rest (which checks the group) and open the next group. */
+  /** Enter in the viewer: keep this shot and the ones the user already kept (P), leave out the rest (which checks the
+   *  group) and open the next group. A shot kept by hand is never left out by Enter. */
   const acceptPick = (g: DuplicateGroup, imageId: number) => {
-    const items = g.members.map((m) => ({ imageId: m.imageId, decision: (m.imageId === imageId ? 'keep' : 'reject') as 'keep' | 'reject' }))
+    const mine = (m: DuplicateGroup['members'][number]) => m.selection && !m.selection.auto && m.selection.decision === 'keep'
+    const items = g.members.map((m) => ({ imageId: m.imageId, decision: (m.imageId === imageId || mine(m) ? 'keep' : 'reject') as 'keep' | 'reject' }))
     const prev = g.members.map((m) => ({ imageId: m.imageId, decision: m.selection && !m.selection.auto ? (m.selection.decision as 'keep' | 'reject') : null }))
     const name = g.members.find((m) => m.imageId === imageId)?.filename ?? 'Shot'
-    void apply(`${name} kept, ${g.members.length - 1} other shot${g.members.length === 2 ? '' : 's'} left out`,
+    const kept = items.filter((i) => i.decision === 'keep').length, out = items.length - kept
+    void apply(kept > 1 ? `${kept} shots kept, ${out} left out` : `${name} kept, ${out} other shot${out === 1 ? '' : 's'} left out`,
       async () => {
         await call(px.selection.setMany(items))
         return (await call(px.groups.get(g.id))) ?? (true as const)
@@ -321,7 +324,7 @@ export function Selections() {
             </Card>
           )}
           {filter === 'moments' && <p className="text-[13px] text-fg-2">Photos of one scene taken without a long pause, such as one ritual step. Each moment holds its shot groups: a new person or family near the couple is a separate group, so every set of people keeps its own best shot.</p>}
-          {filter === 'review' && sel?.groupsToCheck !== 0 && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain (every shot is kept until you choose), or the eyes in the pick could not be read. Close calls are not listed: shots within a point of each other are equally good. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens.</p>}
+          {filter === 'review' && sel?.groupsToCheck !== 0 && <p className="text-[13px] text-fg-2">Groups that need your eye: the grouping is uncertain (every shot is kept until you choose), or the eyes in the pick could not be read. Close calls are not listed: shots within a point of each other are equally good. Open a group, pick the shot you want and press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">Enter</kbd>: it is kept, the other shots are left out (nothing is deleted) and the next group opens. To keep several, press <kbd className="px-1.5 rounded border border-line bg-bg font-mono text-[12px]">P</kbd> on each first; Enter never leaves out a shot you kept.</p>}
           {filter !== 'review' && filter !== 'dismissed' && filter !== 'moments' && filter !== 'photos' && <p className="text-[13px] text-fg-2">{KIND_HELP[filter]}</p>}
           {mergeSel.length > 0 && (
             <Card className="px-4 py-2.5 flex items-center gap-3 text-[13px] sticky top-2 z-10">
@@ -468,7 +471,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMark,
           {!d.auto && <Button size="sm" variant="ghost" onClick={() => onDecide(cur, null)}>Automatic (A)</Button>}
         </>}
         {onAccept && n > 1 && <Button size="sm" icon={<Check className="size-4" />} onClick={() => onAccept(cur.imageId)}
-          title="Keep this shot, leave out the other shots of this group (nothing is deleted) and open the next group">Keep only this · next group (Enter)</Button>}
+          title="Keep this shot (and any you kept with P), leave out the other shots of this group (nothing is deleted) and open the next group">Keep this · next group (Enter)</Button>}
       </div>
       <div className="flex gap-2 px-4 pb-3 overflow-x-auto">
         {g.members.map((m) => (
@@ -480,7 +483,7 @@ function GroupViewer({ g, projectId, imageId, faces, onDecide, onAccept, onMark,
           </button>
         ))}
       </div>
-      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep only this, next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · 1–5 stars · 6–9 colour · click, scroll or Z zoom · Esc close. Nothing is deleted.</p>
+      <p className="text-center text-[11px] text-white/50 pb-3">← → next photo · Enter keep this (and your P picks), next group · P keep · X leave out · A automatic · C compare · V kept/previous · F faces · 1–5 stars · 6–9 colour · click, scroll or Z zoom · Esc close. Nothing is deleted.</p>
     </div>
   )
 }
@@ -528,7 +531,7 @@ function NextStep({ sel, onCheck, onExport }: { sel: SelectionSummary; onCheck: 
         {left ? (
           <>
             <div className="font-semibold">Step 1 of 2 · {formatCount(left)} group{left === 1 ? '' : 's'} left to check</div>
-            <div className="text-[12px] text-fg-2">In each group keep the shots you want (open a shot: P keep, X leave out, Enter keeps it and leaves out the rest), or press Looks right or Keep all. A group is done once you choose in it.</div>
+            <div className="text-[12px] text-fg-2">In each group keep the shots you want (open a shot: P keep, X leave out, Enter keeps it, plus any you kept with P, and leaves out the rest), or press Looks right or Keep all. A group is done once you choose in it.</div>
           </>
         ) : (
           <>

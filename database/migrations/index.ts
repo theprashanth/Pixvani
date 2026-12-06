@@ -13,6 +13,7 @@ import m012 from './012_export_metadata.sql?raw'
 import m013 from './013_person_covers.sql?raw'
 import m014 from './014_marks.sql?raw'
 import m015 from './015_camera_clocks.sql?raw'
+import m016 from './016_restore_confirmed_keeps.sql?raw'
 
 export interface Migration { version: number; name: string; sql: string }
 
@@ -32,5 +33,6 @@ export const MIGRATIONS: Migration[] = [
   { version: 12, name: 'export_metadata', sql: m012 },
   { version: 13, name: 'person_covers', sql: m013 },
   { version: 14, name: 'marks', sql: m014 },
-  { version: 15, name: 'camera_clocks', sql: m015 }
+  { version: 15, name: 'camera_clocks', sql: m015 },
+  { version: 16, name: 'restore_confirmed_keeps', sql: m016 }
 ]

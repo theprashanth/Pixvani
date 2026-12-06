@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { selectGroup, type SelGroup } from '../apps/desktop/electron/analysis/selection'
 import type { QualityScore } from '../shared/types'
-import { openDatabase } from '../database/connection'
+import { migrate, openDatabase } from '../database/connection'
+import { MIGRATIONS } from '../database/migrations'
 import { createProject } from '../database/repositories/projects'
 import { upsertDiscovered } from '../database/repositories/images'
 import { confirmGroup, getGroup, replaceAutoGroups, dismissGroup } from '../database/repositories/groups'
@@ -156,6 +157,22 @@ describe('selection repository (migration 009)', () => {
     expect(names()).toEqual({ n: 1, files: ['A.ARW', 'A.JPG', 'B.ARW', 'C.JPG', 'D.ARW'] })
     expect(names('jpg')).toEqual({ n: 1, files: ['A.JPG', 'B.ARW', 'C.JPG', 'D.ARW'] })
     expect(names('raw')).toEqual({ n: 1, files: ['A.ARW', 'B.ARW', 'C.JPG', 'D.ARW'] })
+  })
+
+  it('migration 016 restores the shots shown as kept in groups confirmed by the old "Looks right"', () => {
+    const db = openDatabase(':memory:', MIGRATIONS.filter((m) => m.version < 16))
+    const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
+    upsertDiscovered(db, p.id, 1, [1, 2, 3, 4, 5, 6].map((i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/IMG_${i}.JPG`, relPath: `IMG_${i}.JPG`, sizeBytes: 1000 + i, mtimeMs: 0 })))
+    const ids = (db.prepare('SELECT id FROM images ORDER BY id').all() as { id: number }[]).map((r) => r.id)
+    const grp = (members: number[], label: 'medium' | 'high') => ({ kind: 'similar' as const, representativeId: members[0], members: members.map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.5, label, needsReview: label !== 'high', metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: members.length } })
+    replaceAutoGroups(db, p.id, [grp(ids.slice(0, 3), 'medium'), grp(ids.slice(3), 'high')])
+    // The old "Looks right": the user left IMG_2 out, then the groups were locked without saving the other shots.
+    setOverride(db, ids[1], 'reject')
+    db.exec('UPDATE similarity_groups SET manual = 1, needs_review = 0')
+    expect(ids.map((id) => computeSelection(db, p.id).get(id)!.decision)).toEqual(['keep', 'reject', 'reject', 'keep', 'reject', 'reject'])
+    migrate(db)
+    // Uncertain group: IMG_1 and IMG_3 kept as shown, IMG_2 left out as chosen. The confident group is unchanged.
+    expect(ids.map((id) => computeSelection(db, p.id).get(id)!.decision)).toEqual(['keep', 'reject', 'keep', 'keep', 'reject', 'reject'])
   })
 
   it('a RAW file follows its JPEG twin, unless the user chose for the RAW', () => {
