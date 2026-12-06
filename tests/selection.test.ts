@@ -160,14 +160,14 @@ describe('selection repository (migration 009)', () => {
   })
 
   it('migration 016 restores the shots shown as kept in groups confirmed by the old "Looks right"', () => {
-    const db = openDatabase(':memory:', MIGRATIONS.filter((m) => m.version < 16))
+    const db = openDatabase(':memory:', MIGRATIONS.filter((m) => m.version !== 16)) // today's schema, as before 016 ran
     const p = createProject(db, { name: 'T', eventType: 'Marriage', eventDate: null, notes: null, sources: [{ path: '/tmp/src', recursive: true }], destinationPath: '/tmp/dst', selectionMode: 'strict', preferences: { ...DEFAULT_SELECTION_PREFERENCES } })
     upsertDiscovered(db, p.id, 1, [1, 2, 3, 4, 5, 6].map((i) => ({ sourceId: p.sources[0].id, absPath: `/tmp/src/IMG_${i}.JPG`, relPath: `IMG_${i}.JPG`, sizeBytes: 1000 + i, mtimeMs: 0 })))
     const ids = (db.prepare('SELECT id FROM images ORDER BY id').all() as { id: number }[]).map((r) => r.id)
     const grp = (members: number[], label: 'medium' | 'high') => ({ kind: 'similar' as const, representativeId: members[0], members: members.map((id) => ({ id, phashDistance: 0, exactOf: null })), confidence: 0.5, label, needsReview: label !== 'high', metrics: { maxPhashDistance: 0, timeSpanSec: 0, size: members.length } })
     replaceAutoGroups(db, p.id, [grp(ids.slice(0, 3), 'medium'), grp(ids.slice(3), 'high')])
     // The old "Looks right": the user left IMG_2 out, then the groups were locked without saving the other shots.
-    db.prepare("INSERT INTO selection_overrides (image_id, project_id, decision) VALUES (?, ?, 'reject')").run(ids[1], p.id) // schema before 017
+    setOverride(db, ids[1], 'reject')
     db.exec('UPDATE similarity_groups SET manual = 1, needs_review = 0')
     expect(ids.map((id) => computeSelection(db, p.id).get(id)!.decision)).toEqual(['keep', 'reject', 'reject', 'keep', 'reject', 'reject'])
     migrate(db)
