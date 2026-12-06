@@ -52,12 +52,17 @@ const closedness = (f: QFace) => (eyesReadable(f) && f.eyesFound && f.blinkLeft 
 
 const eyesReadable = (f: QFace) => (f.eyePx != null ? f.eyePx >= EYE_MIN_PX : f.sizePx >= MAIN_FACE_PX)
 
+/** How much a main face counts, by who it is (unnamed people and friends count 1). Measured on the user's own keep /
+ *  leave-out choices (2026-12-06, 200 pairs in the wedding, 42 in the reception): the couple at 3 beats 1 (0.868 vs 0.855;
+ *  0.976 vs 0.929); family above 1 does not help (×1.5 no change, ×2 and ×3 slightly worse: 0.853), so family stays 1. */
+export const LABEL_WEIGHT: Record<string, number> = { bride: 3, groom: 3, family: 1, relative: 1 }
+
 /** Main subjects carry the score; background guests are ignored. The couple counts three times.
  *  A face is a main subject when it is near the largest face in size and big enough to judge: either measurable in
  *  the analysis copy (sharpness) or with eyes read at a trustworthy size (everyone in a wide group photo). */
 export function importance(faces: QFace[]): number[] {
   const maxSide = Math.max(0, ...faces.map((f) => Math.sqrt(f.w * f.h)))
-  return faces.map((f) => ((f.sizePx < MAIN_FACE_PX && !eyesReadable(f)) || Math.sqrt(f.w * f.h) < MAIN_FACE_RATIO * maxSide ? 0 : f.label === 'bride' || f.label === 'groom' ? 3 : 1))
+  return faces.map((f) => ((f.sizePx < MAIN_FACE_PX && !eyesReadable(f)) || Math.sqrt(f.w * f.h) < MAIN_FACE_RATIO * maxSide ? 0 : (f.label && LABEL_WEIGHT[f.label]) || 1))
 }
 
 interface Parts {
@@ -75,7 +80,7 @@ function parts(p: QPhoto): Parts | null {
     if (read) eyesRead++
     const c = closedness(f)
     closed += imp[i] * c
-    if (c >= 0.5) { closedPeople++; if (imp[i] > 1) closedCouple++ }
+    if (c >= 0.5) { closedPeople++; if (f.label === 'bride' || f.label === 'groom') closedCouple++ }
     if (read && f.smile != null) { smiles += imp[i] * clamp01(f.smile / SMILE_FULL); if (f.smile >= SMILE_FULL / 2) smiling++ }
     // Turned away or hidden: big enough to read eyes, but the eye model finds no face (profile, back of the head, a hand or
     // pallu over it). The Phase 4 yaw proxy was not used: it saturates at ~45°, so flattering three-quarter poses read as profiles.
