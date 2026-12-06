@@ -9,6 +9,7 @@ import { ProjectActionsMenu } from '../components/ProjectActions'
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount, formatDate } from '../lib/format'
+import { changeDestination } from '../lib/destination'
 import { canStart, isReviewable, isRunning, projectHome, startLabel, thumbUrl } from '../lib/progress'
 
 export function Projects() {
@@ -70,7 +71,10 @@ export function Projects() {
                 <dt className="text-fg-2">Created</dt><dd>{formatDate(current.createdAt)}</dd>
                 <dt className="text-fg-2">Photos</dt><dd>{formatCount(current.totalPhotos)} found{sel ? ` · ${formatCount(sel.keep)} kept` : ''}{sel && sel.review > 0 ? <span className="text-warning"> · {formatCount(sel.review)} worth a check</span> : null}</dd>
                 <dt className="text-fg-2">Mode</dt><dd>{SELECTION_MODES.find((m) => m.id === current.selectionMode)?.label}</dd>
-                <dt className="text-fg-2">Destination</dt><dd className="break-all" data-selectable>{current.destinationPath}</dd>
+                <dt className="text-fg-2">Destination</dt>
+                <dd className="flex items-start gap-2"><span className="break-all flex-1" data-selectable>{current.destinationPath}</span>
+                  <button className="text-primary font-medium shrink-0 hover:underline" data-testid="change-destination" title="Choose where this project's exports go. Earlier exports stay where they are."
+                    onClick={() => void runAction(async () => { const r = await changeDestination(current); if (r) toast('success', `Exports now go to ${r.destinationPath}`) })}>Change…</button></dd>
                 {current.notes && <><dt className="text-fg-2">Notes</dt><dd className="whitespace-pre-wrap" data-selectable>{current.notes}</dd></>}
               </dl>
               <h4 className="font-semibold mt-5 mb-2">Source folders</h4>

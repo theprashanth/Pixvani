@@ -29,6 +29,8 @@ export interface PixvaniApi {
     get(id: number): Promise<Result<Project>>
     create(input: CreateProjectInput): Promise<Result<Project>>
     rename(id: number, name: string): Promise<Result<Project>>
+    /** Changes where exports go (checked like at creation: exists, writable, not inside a source). Earlier exports stay where they are. */
+    setDestination(id: number, path: string): Promise<Result<Project>>
     setArchived(id: number, archived: boolean): Promise<Result<Project>>
     /** Removes Pixvani records only. Never touches source photographs. */
     remove(id: number): Promise<Result<true>>
@@ -166,6 +168,7 @@ export const IPC = {
   projectsGet: 'projects:get',
   projectsCreate: 'projects:create',
   projectsRename: 'projects:rename',
+  projectsSetDest: 'projects:setDestination',
   projectsArchive: 'projects:archive',
   projectsRemove: 'projects:remove',
   projectsOpenSource: 'projects:openSource',

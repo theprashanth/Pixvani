@@ -23,6 +23,7 @@ const api: PixvaniApi = {
     get: (id) => invoke(IPC.projectsGet, id),
     create: (input) => invoke(IPC.projectsCreate, input),
     rename: (id, name) => invoke(IPC.projectsRename, id, name),
+    setDestination: (id, path) => invoke(IPC.projectsSetDest, id, path),
     setArchived: (id, archived) => invoke(IPC.projectsArchive, id, archived),
     remove: (id) => invoke(IPC.projectsRemove, id),
     openSourceFolder: (id) => invoke(IPC.projectsOpenSource, id),

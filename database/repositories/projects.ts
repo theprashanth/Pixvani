@@ -95,6 +95,8 @@ function touch(db: Db, id: number, set: string, ...args: (string | number)[]): P
 }
 
 export const renameProject = (db: Db, id: number, name: string) => touch(db, id, 'name = ?', name.trim())
+/** Where exports go from now on (the caller checks the folder). Earlier exports stay where they were written. */
+export const setProjectDestination = (db: Db, id: number, destinationPath: string) => touch(db, id, 'destination_path = ?', destinationPath)
 export const setProjectArchived = (db: Db, id: number, archived: boolean) => touch(db, id, 'archived = ?', archived ? 1 : 0)
 export const setProjectStatus = (db: Db, id: number, status: ProjectStatus) => touch(db, id, 'status = ?', status)
 

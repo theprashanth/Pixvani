@@ -8,7 +8,7 @@ import type { AppNotification, PersonLabel, Result } from '@shared/types'
 import type { Db } from '../../../../database/connection'
 import { getPreferences, setPreferences } from '../../../../database/repositories/preferences'
 import {
-  createProject, getProject, listProjects, removeProject, renameProject, setProjectArchived
+  createProject, getProject, listProjects, removeProject, renameProject, setProjectArchived, setProjectDestination
 } from '../../../../database/repositories/projects'
 import { getDashboardStats } from '../../../../database/repositories/stats'
 import { addNotification, listNotifications, markAllNotificationsRead } from '../../../../database/repositories/notifications'
@@ -165,6 +165,15 @@ export function registerHandlers(ctx: HandlerContext) {
     return project
   })
   handle(IPC.projectsRename, (id: unknown, name: unknown) => renameProject(db, v.id.parse(id), z.string().trim().min(1).max(120).parse(name)))
+  handle(IPC.projectsSetDest, async (id: unknown, dest: unknown) => {
+    const p = getProject(db, v.id.parse(id))
+    if (!p) throw new Error('Project not found')
+    if (ctx.exporter.active()?.projectId === p.id) throw new Error('Pause or cancel the export before changing the destination.')
+    const d = await roots.assert(v.absPath.parse(dest))
+    const check = await validateDestination(d, p.sources.map((s) => s.path))
+    if (check.problems.length) throw new Error(check.problems[0])
+    return setProjectDestination(db, p.id, d)
+  })
   handle(IPC.projectsArchive, (id: unknown, archived: unknown) => setProjectArchived(db, v.id.parse(id), z.boolean().parse(archived)))
   handle(IPC.projectsRemove, async (id: unknown) => {
     const p = getProject(db, v.id.parse(id))

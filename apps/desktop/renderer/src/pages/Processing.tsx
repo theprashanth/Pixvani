@@ -151,7 +151,7 @@ export function Processing() {
                 </div>
               </div>
             </div>
-            <ol className="mt-5 grid grid-cols-8 gap-2">
+            <ol className="mt-5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${PIPELINE.length}, minmax(0, 1fr))` }} data-testid="pipeline">
               {PIPELINE.map((s, i) => {
                 const done = scanned || (stageIdx > i) || live?.stage === 'done'
                 const current = running && stageIdx === i

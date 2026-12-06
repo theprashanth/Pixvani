@@ -6,6 +6,7 @@ import { Button, Card, ConfirmDialog, EmptyState, ProgressBar, Toggle } from '..
 import { useApp } from '../stores/app'
 import { api, call } from '../services/api'
 import { cx, formatBytes, formatCount, formatDate } from '../lib/format'
+import { changeDestination } from '../lib/destination'
 
 const STATUS: Record<ExportRecord['status'], { label: string; cls: string }> = {
   running: { label: 'Running', cls: 'bg-primary-soft text-primary' }, paused: { label: 'Paused', cls: 'bg-warning-bg text-warning' },
@@ -15,7 +16,7 @@ const eta = (ms: number | null) => (ms == null ? '' : ms < 60_000 ? `${Math.max(
 
 /** Phase 8: copy the kept originals to the destination (verified, resumable) and open the reports. */
 export function Exports() {
-  const { projects, pageParams, toast, navigate } = useApp()
+  const { projects, pageParams, toast, navigate, refreshProjects } = useApp()
   const reviewable = projects.filter((p) => p.status === 'in_review' || p.status === 'ready_to_export' || p.status === 'completed')
   const [projectId, setProjectId] = useState<number | null>(pageParams.projectId ?? reviewable[0]?.id ?? null)
   const [plan, setPlan] = useState<ExportPlan | null>(null)
@@ -92,7 +93,12 @@ export function Exports() {
               <div>
                 <div className="text-[22px] font-semibold">{formatCount(plan.count)} photos · {formatBytes(plan.bytes)}</div>
                 <p className="text-[13px] text-fg-2 mt-1">The kept originals of this project ({SELECTION_LABEL(plan)}) will be copied into a new folder:</p>
-                <div className="mt-2 text-[13px] font-mono bg-bg rounded-lg px-3 py-2 break-all">{plan.folder}</div>
+                <div className="mt-2 flex items-center gap-2">
+                  <div className="flex-1 text-[13px] font-mono bg-bg rounded-lg px-3 py-2 break-all">{plan.folder}</div>
+                  <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} disabled={busy || !!running} data-testid="change-destination"
+                    title="Choose another destination folder. Earlier exports stay where they are."
+                    onClick={() => { const p = projects.find((x) => x.id === projectId); if (p) void go(async () => { const r = await changeDestination(p); if (r) { await refreshProjects({ stats: false }); toast('success', `Exports now go to ${r.destinationPath}`) } }) }}>Change folder…</Button>
+                </div>
                 <ul className="text-[12px] text-fg-2 mt-3 space-y-1 list-disc pl-5">
                   <li>Each copy is checked against its original (SHA-256) before it is put in place. Folders inside the source are kept.</li>
                   <li>Nothing is overwritten; a name clash gets a “(2)” suffix. The originals are never changed.</li>
