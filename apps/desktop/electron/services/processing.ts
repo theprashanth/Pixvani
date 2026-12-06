@@ -455,7 +455,7 @@ export class ProcessingManager extends EventEmitter {
     const pending = identifyPending(this.db, project.id)
     if (pending === 0) return
     this.emitProgress({ stage: 'people', processed: 0, total: pending, failed: 0, ratePerSec: null, etaMs: null })
-    this.log(project.id, 'info', `Recognising people in ${pending.toLocaleString('en-IN')} photo(s)…`)
+    this.log(project.id, 'info', `Recognising people in ${pending.toLocaleString('en-IN')} photo(s) with a face big enough to recognise. RAW twins use their JPEG; photos without such a face are skipped.`)
     let processed = 0, failed = 0, lastId = 0
     const t0 = Date.now()
     for (;;) {
